@@ -1,0 +1,164 @@
+import {
+  type BufferGeometry, type Curve, DoubleSide, Group, IcosahedronGeometry, InstancedMesh, Mesh, MeshPhysicalMaterial, Object3D,
+  Vector3, Vector4,
+} from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { bezier, foilRibbon, infinityPoint, parametric, ribbon, spline, TAU, v } from './geometry';
+import { bendMaterial } from './kinetic-material';
+import { satin, type Palette } from './materials';
+import type { Quality } from './sculptures';
+import { ease } from './camera';
+
+function combine(target: Group, geometries: BufferGeometry[], material: MeshPhysicalMaterial) {
+  const mesh = new Mesh(mergeGeometries(geometries), material);
+  geometries.forEach((part) => part.dispose());
+  target.add(mesh);
+}
+
+export function timeArchitecture(palette: Palette, quality: Quality) {
+  const group = new Group();
+  const wave = { value: new Vector4() };
+  const band = bendMaterial(satin(palette.titanium.clone()),wave,'time');
+  band.color.setHex(0x9e9ea1);
+  band.roughness = .284;
+  band.envMapIntensity = .93;
+  band.clearcoat = .16;
+  const edge = bendMaterial(palette.fiber.clone(),wave,'time');
+  edge.emissiveIntensity = .09;
+  edge.envMapIntensity = .93;
+  const exitMetal = bendMaterial(edge.clone(),wave,'time');
+  exitMetal.transparent = true;
+  exitMetal.depthWrite = false;
+  exitMetal.emissiveIntensity = .04;
+  const curve = parametric(infinityPoint);
+  const width = (t: number) => .45 + .42*Math.sin(TAU*t + .20)**2 + .07*Math.sin(TAU*t*2);
+  const shape=foilRibbon(curve,quality.detail*12,quality.sides+27,width,TAU,true);
+  group.add(new Mesh(shape,band));
+
+  const etched: BufferGeometry[]=[];
+  const frame=curve.computeFrenetFrames(240,true);
+  for (let i=0;i<(quality.detail >= 27 ? 5 : 3);i++) {
+    const lane=(i-2)*.078 + .31;
+    const engraved=parametric((t)=>{
+      const row=Math.min(239,Math.round(t*240));
+      const turn=t*TAU;
+      return curve.getPointAt(t).addScaledVector(frame.normals[row],width(t)*lane*Math.cos(turn))
+        .addScaledVector(frame.binormals[row],width(t)*lane*Math.sin(turn));
+    });
+    const piece=ribbon(engraved,216,6,(t)=>.003 + .0035*Math.sin(TAU*t+i*.42)**2,.004,0,true);
+    etched.push(piece);
+  }
+  const finish = new Group();
+  group.add(finish);
+  combine(finish,etched,edge);
+  const dust: BufferGeometry[]=[];
+  for(let i=0;i<Math.round(quality.threads*.27);i++){
+    const t=.476+i*.017;
+    const start=infinityPoint(t);
+    const q=i*.82;
+    const tip=v(1.12+Math.cos(q)*.68,.08+Math.sin(q)*.81,-57.1-i*.12);
+    const path=spline(start,v(.06+Math.cos(q)*.82,.38+Math.sin(q)*.56,-49.62),
+      v(1.88 + Math.cos(q)*.48,.07+Math.sin(q)*.71,-53.7),tip);
+    dust.push(ribbon(path,54,8,(t)=>.005 + .018*Math.sin(Math.PI*t)**1.65,.008,.4));
+  }
+  const exits = new Group();
+  group.add(exits);
+  combine(exits,dust,exitMetal);
+  return {
+    group,
+    update(t:number,p:number) {
+      wave.value.set(t,43.8+2.9*ease(.438,.571,p),.92,.057);
+      finish.visible=p>.432 && p<.575;
+      exitMetal.opacity=1-ease(.558,.617,p);
+      exits.visible=exitMetal.opacity>.002;
+    },
+    dispose(){band.dispose();edge.dispose();exitMetal.dispose();},
+  };
+}
+
+function petal(order: number) {
+  const pivot=(order*.76)+.27;
+  return parametric((t)=>{
+    const a=t*TAU;
+    const x=(.82+.13*order)*Math.cos(a)+.27*Math.sin(a*2+.4*order);
+    const y=(1.39-.11*order)*Math.sin(a)+.12*Math.cos(a*2+.7);
+    const z=(.43+.06*order)*Math.sin(a+.86)+.21*Math.sin(a*2+.53);
+    return v(x*Math.cos(pivot)-z*Math.sin(pivot),y+.06*(order-1),x*Math.sin(pivot)+z*Math.cos(pivot));
+  });
+}
+
+export function banaSculpture(palette: Palette, quality: Quality) {
+  const group=new Group();
+  const wave={value:new Vector4()};
+  const surface=bendMaterial(satin(new MeshPhysicalMaterial({
+    color:0xc0c0c2,metalness:.86,roughness:.26,envMapIntensity:1.10,clearcoat:.42,
+    clearcoatRoughness:.215,side:DoubleSide,
+  })),wave,'core');
+  const smoked=bendMaterial(new MeshPhysicalMaterial({
+    color:0x4e5156,metalness:.73,roughness:.24,envMapIntensity:.89,clearcoat:.67,
+    clearcoatRoughness:.23,side:DoubleSide,
+  }),wave,'core');
+  const silver=bendMaterial(palette.fiber.clone(),wave,'core');
+  silver.emissiveIntensity=.12;
+  const skins:BufferGeometry[]=[];
+  const inner:BufferGeometry[]=[];
+  const filaments:BufferGeometry[]=[];
+  const windings: Curve<Vector3>[]=[];
+  for(let i=0;i<4;i++){
+    const shape=petal(i);
+    windings.push(shape);
+    skins.push(foilRibbon(shape,quality.detail*6,quality.sides+16,
+      (t)=>.24 + .33*Math.sin(TAU*t + .29*i)**2 + .09*Math.sin(t*TAU*2+.38*i),TAU,true));
+    const internal=parametric((t)=>{
+      const p=shape.getPoint(t);
+      return p.multiplyScalar(.62).add(v(.14*Math.cos(t*TAU*2),0,.12*Math.sin(t*TAU)));
+    });
+    inner.push(foilRibbon(internal,quality.detail*5,quality.sides+12,
+      (t)=>.16+.16*Math.sin(t*TAU+.7)**2,TAU,true));
+    for(let j=0;j<(quality.detail>=27?5:3);j++){
+      // The small paths spring off one continuous petal and return to the facing one.
+      const a=shape.getPoint(.115+j*.166);
+      const b=shape.getPoint((.23+j*.166)%1).multiplyScalar(.50);
+      const c=petal((i+1)%4).getPoint((.38+j*.166)%1).multiplyScalar(.81);
+      const path=bezier(a,a.clone().lerp(b,.78).add(v(.13,-.09,.18)),b,c);
+      filaments.push(ribbon(path,34,8,(t)=>.003+.015*Math.sin(Math.PI*t)**2,.008,.4));
+      windings.push(path);
+    }
+  }
+  combine(group,skins,surface);
+  combine(group,inner,smoked);
+  const micro=new Group();
+  group.add(micro);
+  combine(micro,filaments,silver);
+  const signals=new InstancedMesh(new IcosahedronGeometry(1,1),palette.synapse,windings.length);
+  signals.frustumCulled=false;
+  group.add(signals);
+  const mover=new Object3D();
+  group.position.set(1.12,.08,-58.6);
+  function getPointOnShell(turn:number,destination:Vector3){
+    return windings[0].getPointAt(turn,destination);
+  }
+  return {
+    group,
+    exit: getPointOnShell,
+    update(t:number,p:number,x:number,y:number) {
+      const activation=ease(.59,.63,p)*(1-ease(.716,.757,p));
+      wave.value.set(t,Math.sin(t*.62)*.72,.76,.085 * activation);
+      group.rotation.set(.04+y*.075,.19+(p-.63)*.82+x*.11,.10+.077*Math.sin(t*.48));
+      group.scale.setScalar(.99+.024*Math.sin(t*1.13)+.026*ease(.603,.704,p));
+      micro.visible=p>.595 && p<.74;
+      for(const [i,route] of windings.entries()){
+        const ratio=(t*.12+i*.3819)%1;
+        route.getPointAt(ratio,mover.position);
+        const phase=mover.position.z*1.8-t*.57;
+        mover.position.x+=wave.value.w*.68*Math.sin(phase);
+        mover.position.y+=wave.value.w*.49*Math.cos(phase*1.37+.8);
+        mover.scale.setScalar((.012 + (i%3)*.005)*Math.sin(Math.PI*ratio)**2);
+        mover.updateMatrix();
+        signals.setMatrixAt(i,mover.matrix);
+      }
+      signals.instanceMatrix.needsUpdate=true;
+    },
+    dispose(){surface.dispose();smoked.dispose();silver.dispose();},
+  };
+}
