@@ -14,13 +14,15 @@ export default function Home() {
         <section id="origin" className="chapter origin" aria-labelledby="origin-title">
           <div className="chapter-panel hero-panel">
             <div className="hero-plate" aria-hidden="true">
-              <img className="logo-still" src={image('hero-sculpture.webp')} width="674" height="513" alt="" fetchPriority="high" />
+              <img className="logo-still" src={image('hero-sculpture.webp')} width="1200" height="935" alt="" fetchPriority="high" />
             </div>
-            <div className="hero-signature">
-              <h1 id="origin-title" className="hero-title" lang="en">BFIT</h1>
-              <p className="hero-tagline" lang="en">The Evolution of Living</p>
+            <div className="hero-copy">
+              <div className="hero-signature">
+                <h1 id="origin-title" className="hero-title" lang="en">BFIT</h1>
+                <p className="hero-tagline" lang="en">The Evolution of Living</p>
+              </div>
+              <a href="#body" className="scroll-prompt"><span className="scroll-prompt-face">Khám phá BFit</span></a>
             </div>
-            <a href="#body" className="scroll-prompt">Khám phá BFit<span aria-hidden="true" /></a>
           </div>
         </section>
         {principles.map(({ id, label, title, subtitle, copy, keywords }) => (

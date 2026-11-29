@@ -1,0 +1,281 @@
+.contact-page {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 100svh;
+  overflow: clip;
+  background:
+    radial-gradient(ellipse at 22% 70%, #202123 0%, transparent 54%),
+    radial-gradient(ellipse at 89% 15%, #191b1d 0%, transparent 46%),
+    #0b0c0d;
+}
+
+.contact-shell {
+  width: min(1120px, calc(100% - 2 * clamp(18px, 5.5vw, 78px)));
+  margin-inline: auto;
+}
+
+.contact-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 80px;
+  border-bottom: 1px solid #afb0b230;
+}
+
+.contact-brand span {
+  font: 590 .94rem/1 var(--heading);
+  letter-spacing: .29em;
+}
+
+.contact-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 15px;
+  border: 1px solid #afb0b24b;
+  border-radius: 999px;
+  color: #e0e0df;
+  font: 560 .84rem/1.25 var(--heading);
+  transition: background-color .2s, border-color .2s;
+}
+
+.contact-back:hover { background: #cbcbcb16; border-color: #cbcbcb72; }
+.contact-back span { color: #b8b9bc; font-size: 1.02rem; transition: transform .2s; }
+.contact-back:hover span { transform: translateX(-3px); }
+
+.contact-layout {
+  display: grid;
+  grid-template-columns: minmax(0, .96fr) minmax(0, 1.04fr);
+  align-items: center;
+  align-content: center;
+  gap: clamp(35px, 5.2vw, 76px);
+  padding-block: clamp(34px, 6svh, 75px);
+}
+
+.contact-intro { position: relative; isolation: isolate; }
+
+.contact-intro h1 {
+  color: #f4f3f0;
+  font: 545 clamp(3.65rem, 6.05vw, 5.45rem)/1.08 var(--heading);
+  letter-spacing: -.059em;
+}
+
+.contact-intro h1 span { display: block; }
+.contact-intro h1 span:last-child { color: #b0b1b5; }
+
+.contact-intro > p {
+  max-width: 32ch;
+  margin-top: clamp(15px, 1.65vw, 24px);
+  color: #c6c7c9;
+  line-height: 1.7;
+}
+
+.contact-art {
+  --art-opacity: 1;
+  position: relative;
+  z-index: -1;
+  width: min(100%, 432px);
+  margin-top: 17px;
+  aspect-ratio: 1.53;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  opacity: var(--art-opacity);
+}
+
+.contact-art::before,
+.contact-art::after {
+  content: '';
+  position: absolute;
+  border: 1px solid #c9cbd133;
+  border-radius: 50%;
+  mask-image: linear-gradient(105deg, #000a 0%, transparent 31% 52%, #000 90%);
+}
+
+.contact-art::before { inset: 25% -5% 14% -4%; transform: rotate(-16deg); }
+.contact-art::after { inset: 30% 1% 15% -2%; transform: rotate(19deg); opacity: .54; }
+
+.contact-art img {
+  position: relative;
+  z-index: 1;
+  width: 76%;
+  height: auto;
+  transform: translate(-1%, 2%) rotate(-8deg);
+  filter: drop-shadow(0 26px 35px #070809aa);
+}
+
+.contact-card {
+  position: relative;
+  padding: clamp(24px, 2.8vw, 39px);
+  border: 1px solid #bcbec137;
+  border-radius: 24px;
+  background: linear-gradient(145deg, #202224, #17191b 53%, #141516);
+  box-shadow: 0 28px 78px #0004;
+}
+
+.contact-card::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  inset-inline: 15% 30%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #d2d3d37d 47%, transparent);
+  pointer-events: none;
+}
+
+.contact-card h2 {
+  margin-bottom: 23px;
+  color: #f4f3f0;
+  font: 620 clamp(1.7rem, 3vw, 2.4rem)/1.15 var(--heading);
+  letter-spacing: -.049em;
+}
+
+.contact-card .consultation-fields {
+  display: grid;
+  grid-template-columns: minmax(0, .84fr) minmax(0, 1.16fr);
+  gap: 15px 13px;
+  min-width: 0;
+  padding: 0;
+  margin: 0 0 9px;
+  border: 0;
+}
+
+.contact-card :is(.consultation-name, .consultation-message, .consent) { grid-column: 1 / -1; }
+.contact-card label { display: block; color: #eeedec; font-size: .875rem; }
+.contact-card label > span { color: #b6b7ba; }
+
+.contact-card :is(input:not([type="checkbox"]), select, textarea) {
+  display: block;
+  width: 100%;
+  min-height: 47px;
+  margin-top: 6px;
+  padding: 9px 12px;
+  border: 1px solid #606368;
+  border-radius: 9px;
+  color: #f1f1f0;
+  background-color: #111214;
+  font-size: 1rem;
+  transition: border-color .2s, background-color .2s;
+}
+
+.contact-card :is(input:not([type="checkbox"]), select, textarea):focus-visible {
+  border-color: #bbbfc3;
+  outline: 1px solid #bbbfc3;
+  outline-offset: 1px;
+  background-color: #17191b;
+}
+
+.contact-card textarea { min-height: 96px; resize: vertical; }
+.contact-card small { display: block; margin-top: 5px; color: #b9babc; font-size: .75rem; }
+.contact-card label.consent { display: flex; align-items: start; gap: 9px; margin-top: 0; }
+.contact-card .consent input { flex: 0 0 auto; width: 16px; height: 16px; margin: 4px 0 0; }
+.contact-card .consent span { color: #d0d1d2; }
+.contact-card .consultation-privacy { margin-inline-start: 25px; }
+.contact-card .privacy-copy { padding: 12px 14px; border: 1px solid #afb0b22b; border-radius: 8px; background: #111214; }
+.contact-card .form-submit { min-height: 49px; margin-top: 18px; color: #111214; border-radius: 10px; }
+.contact-card .form-submit:disabled { background: #aaacae; cursor: not-allowed; }
+.contact-card .form-notice { margin: 11px 0 0; padding: 8px 11px; color: #d0d1d4; background-color: #cfd3da0d; }
+.contact-card .consultation-success { padding: 14px 15px; border: 1px solid #afb0b259; border-radius: 10px; }
+
+@media (min-width: 821px) and (max-height: 820px) {
+  .contact-header { min-height: 68px; }
+  .contact-layout { padding-block: 30px; }
+  .contact-card { padding: clamp(22px, 2.5vw, 30px); }
+  .contact-card h2 { margin-bottom: 17px; }
+  .contact-card .consultation-fields { row-gap: 12px; }
+  .contact-card :is(input:not([type="checkbox"]), select) { min-height: 44px; padding-block: 7px; }
+  .contact-card textarea { min-height: 82px; height: 86px; }
+  .contact-card .form-submit { min-height: 46px; margin-top: 14px; }
+  .contact-card .form-notice { padding-block: 6px; }
+}
+
+@media (max-width: 820px) {
+  .contact-shell { max-width: 620px; }
+  .contact-header { min-height: 66px; }
+  .contact-layout { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 29px; padding-block: clamp(32px, 6vw, 49px) 49px; }
+  .contact-intro h1 { font-size: clamp(3.18rem, 9.3vw, 4.54rem); }
+  .contact-intro > p { max-width: min(56%, 30ch); }
+  .contact-art { --art-opacity: .55; position: absolute; inset: 50% 0 auto auto; width: min(46%, 274px); margin: 0; transform: translateY(-50%); }
+  .contact-art img { width: 91%; transform: rotate(-11deg); }
+  .contact-card { border-radius: 19px; }
+}
+
+@media (max-width: 500px) {
+  .contact-intro > p { max-width: 24ch; font-size: .94rem; }
+  .contact-art { --art-opacity: .34; inset-inline-end: -5%; width: 52%; }
+  .contact-card { padding: 23px 19px; }
+  .contact-card h2 { margin-bottom: 20px; }
+  .contact-card .consultation-fields { grid-template-columns: minmax(0, 1fr); gap: 13px; }
+  .contact-card .form-submit { margin-top: 15px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .contact-page {
+    --contact-ease: cubic-bezier(.18, .75, .27, 1);
+  }
+
+  .contact-header {
+    --entry-y: -7px;
+    animation: contact-enter .56s var(--contact-ease) backwards;
+  }
+
+  .contact-intro h1 span {
+    --entry-y: 17px;
+    animation: contact-enter .74s var(--contact-ease) .07s backwards;
+  }
+
+  .contact-intro h1 span:last-child { animation-delay: .15s; }
+  .contact-intro > p { animation: contact-enter .68s var(--contact-ease) .24s backwards; }
+
+  .contact-art {
+    --entry-y: 16px;
+    --entry-opacity: var(--art-opacity);
+    animation: contact-enter .95s var(--contact-ease) .19s backwards;
+  }
+
+  .contact-art img { animation: contact-sculpture-drift 8s ease-in-out 1.12s infinite alternate; }
+  .contact-art::before { animation: contact-orbit-drift 11s ease-in-out 1.05s infinite alternate; }
+  .contact-art::after { animation: contact-orbit-drift 14s ease-in-out 1.25s infinite alternate-reverse; }
+
+  .contact-card {
+    --entry-y: 19px;
+    animation: contact-enter .77s var(--contact-ease) .13s backwards;
+  }
+
+  .contact-card > .consultation-form {
+    --entry-y: 9px;
+    animation: contact-enter .68s var(--contact-ease) .27s backwards;
+  }
+
+  /* Show keyboard focus immediately while the entrance continues on its own clock. */
+  .contact-header:focus-within, .contact-card:focus-within, .contact-card:focus-within > .consultation-form {
+    opacity: 1 !important;
+    translate: none !important;
+  }
+  .contact-card::before { animation: contact-edge-sweep 1s var(--contact-ease) .28s backwards; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .contact-page *, .contact-page *::before { transition: none; }
+}
+
+@keyframes contact-enter {
+  from { opacity: 0; translate: 0 var(--entry-y, 9px); }
+  to { opacity: var(--entry-opacity, 1); translate: 0 0; }
+}
+
+@keyframes contact-sculpture-drift {
+  from { translate: 0 0; rotate: 0deg; }
+  to { translate: 3px -7px; rotate: 1.5deg; }
+}
+
+@keyframes contact-orbit-drift {
+  from { rotate: 0deg; }
+  to { rotate: 7deg; }
+}
+
+@keyframes contact-edge-sweep {
+  from { opacity: 0; transform: translateX(-17%) scaleX(.53); }
+  to { opacity: 1; transform: translateX(0) scaleX(1); }
+}

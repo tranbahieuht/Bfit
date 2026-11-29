@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { advanceSpring, rememberOpening, type OpeningCues } from '../experience/entry-motion';
 import { basePath, chapters } from './content';
-import { MemberAccess } from './Membership';
 
 const navigation = [
   ['#body', 'Triết lý'],
@@ -26,6 +26,11 @@ export function Journey() {
     if (!surface || !hud) return;
     const sections = chapters.map(({ id }) => document.getElementById(id)!);
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const root = document.documentElement;
+    const cta = sections[0].querySelector<HTMLElement>('.scroll-prompt');
+    const openingProperties = ['studio', 'title', 'tagline', 'tagline-rise', 'cta', 'cta-rise'];
+    const magnet = { x: { value: 0, velocity: 0 }, y: { value: 0, velocity: 0 }, light: { value: 0, velocity: 0 } };
+    const magnetTarget = { x: 0, y: 0, light: 0 };
     let positions: number[] = [];
     let frame = 0;
     let index = -1;
@@ -34,6 +39,41 @@ export function Journey() {
     let paint: null | (() => void) = null;
     let stop: null | (() => void) = null;
     const scroll = { progress: 0, index: 0, fraction: 0 };
+
+    function clearOpening() {
+      delete root.dataset.opening;
+      for (const property of openingProperties) root.style.removeProperty(`--opening-${property}`);
+    }
+
+    function magnetAt(event: PointerEvent) {
+      if (!cta || motion.matches || event.pointerType !== 'mouse') return;
+      const box = cta.getBoundingClientRect();
+      magnetTarget.x = (event.clientX - box.left) / box.width * 2 - 1;
+      magnetTarget.y = (event.clientY - box.top) / box.height * 2 - 1;
+      magnetTarget.light = 1;
+      paint?.();
+    }
+
+    function releaseMagnet() {
+      magnetTarget.x = magnetTarget.y = magnetTarget.light = 0;
+      paint?.();
+    }
+
+    function renderOpening(cues: OpeningCues | null, dt: number) {
+      if (cues) {
+        const values = [cues.studio, cues.title, cues.tagline, cues.taglineRise, cues.cta, cues.ctaRise];
+        openingProperties.forEach((property, i) => root.style.setProperty(`--opening-${property}`, values[i].toFixed(3)));
+      } else if (root.dataset.opening === 'running') clearOpening();
+      if (!cta || (!magnetTarget.light && magnet.light.value < .001)) return;
+      advanceSpring(magnet.x, magnetTarget.x, dt, 18, .82);
+      advanceSpring(magnet.y, magnetTarget.y, dt, 18, .82);
+      advanceSpring(magnet.light, magnetTarget.light, dt, 16);
+      cta.style.setProperty('--cta-x', `${(magnet.x.value * 5.5).toFixed(2)}px`);
+      cta.style.setProperty('--cta-y', `${(magnet.y.value * 3.5).toFixed(2)}px`);
+      cta.style.setProperty('--cta-light', (.14 * magnet.light.value).toFixed(3));
+      cta.style.setProperty('--cta-light-x', `${50 + 46 * magnet.x.value}%`);
+      cta.style.setProperty('--cta-light-y', `${50 + 44 * magnet.y.value}%`);
+    }
 
     function update() {
       frame = 0;
@@ -49,19 +89,27 @@ export function Journey() {
       scroll.fraction = fraction;
       if (chapter !== index) {
         sections[index]?.style.removeProperty('--phase');
+        if (index === 0) releaseMagnet();
         index = chapter;
         setActive(chapter);
       }
       sections[chapter].style.setProperty('--phase', fraction.toFixed(4));
+      for (let i = 1; i < sections.length - 1; i++) {
+        const arrival = ramp(y + innerHeight - positions[i], .22 * innerHeight, .97 * innerHeight).toFixed(3);
+        if (sections[i].style.getPropertyValue('--arrival') !== arrival) sections[i].style.setProperty('--arrival', arrival);
+      }
       const p = scroll.progress;
       hud!.style.setProperty('--progress', p.toFixed(4));
+      hud!.style.setProperty('--world-depth', (.29 * ramp(p, .037, .161) * (1 - ramp(p, .875, .981))).toFixed(3));
       const left = ramp(p, .243, .274) * (1 - ramp(p, .856, .904)) * (1 - .83 * ramp(p, .254, .302) * (1 - ramp(p, .405, .463)));
       const right = ramp(p, .251, .309) * (1 - ramp(p, .409, .459)) + .79 * ramp(p, .56, .636) * (1 - ramp(p, .715, .785));
-      hud!.style.setProperty('--shade-left', left.toFixed(3));
-      hud!.style.setProperty('--shade-right', right.toFixed(3));
-      hud!.style.setProperty('--shade-phone', (ramp(p, .072, .113) * (1 - ramp(p, .853, .906))).toFixed(3));
-      hud!.style.setProperty('--shade-bana', (ramp(p, .578, .624) * (1 - ramp(p, .709, .761))).toFixed(3));
-      hud!.style.setProperty('--entry-light', ramp(p, .038, .09).toFixed(3));
+      const subject = ramp(p, .575, .635) * (1 - ramp(p, .714, .765));
+      const silhouette = ramp(p, .811, .836) * (1 - ramp(p, .852, .879));
+      hud!.style.setProperty('--shade-left', (left * (1 - .41 * subject - .36 * silhouette)).toFixed(3));
+      hud!.style.setProperty('--shade-right', (right * (1 - .28 * subject)).toFixed(3));
+      const mobileShade = ramp(p, .072, .113) * (1 - ramp(p, .853, .906));
+      hud!.style.setProperty('--shade-phone', (mobileShade * (1 - .42 * subject - .68 * silhouette)).toFixed(3));
+      hud!.style.setProperty('--shade-bana', (ramp(p, .578, .624) * (1 - ramp(p, .709, .761)) * (1 - .53 * subject)).toFixed(3));
       hud!.style.setProperty('--body-shade', (ramp(p, .082, .101) * (1 - ramp(p, .24, .281))).toFixed(3));
       paint?.();
     }
@@ -82,17 +130,41 @@ export function Journey() {
       stop?.();
       stop = paint = null;
       setEngine('static');
-      if (motion.matches) return;
+      if (motion.matches) {
+        clearOpening();
+        cta?.removeAttribute('style');
+        return;
+      }
       try {
         const { createWorld } = await import('../experience/world');
         if (disposed || attempt !== configuration) return;
-        const world = createWorld(surface!, scroll, () => setEngine('live'), () => setEngine('static'));
+        const world = createWorld(surface!, scroll, {
+          ready(progress) {
+            const play = progress < .005 && root.dataset.opening === 'pending';
+            if (play) {
+              root.dataset.opening = 'running';
+              rememberOpening();
+            } else clearOpening();
+            setEngine('live');
+            return play;
+          },
+          failure() {
+            stop?.();
+            stop = paint = null;
+            clearOpening();
+            cta?.removeAttribute('style');
+            setEngine('static');
+          },
+          opening: renderOpening,
+        });
         stop = world.dispose;
         paint = world.invalidate;
         schedule();
       } catch {
-        // The semantic page and original mark are visible whenever the renderer is unavailable.
-        if (!disposed && attempt === configuration) setEngine('static');
+        if (!disposed && attempt === configuration) {
+          clearOpening();
+          setEngine('static');
+        }
       }
     }
 
@@ -109,6 +181,8 @@ export function Journey() {
     window.addEventListener('resize', measure);
     motion.addEventListener('change', configure);
     surface.addEventListener('webglcontextrestored', retryRestoredContext);
+    cta?.addEventListener('pointermove', magnetAt, { passive: true });
+    cta?.addEventListener('pointerleave', releaseMagnet);
     return () => {
       disposed = true;
       cancelAnimationFrame(frame);
@@ -118,16 +192,17 @@ export function Journey() {
       window.removeEventListener('resize', measure);
       motion.removeEventListener('change', configure);
       surface.removeEventListener('webglcontextrestored', retryRestoredContext);
+      cta?.removeEventListener('pointermove', magnetAt);
+      cta?.removeEventListener('pointerleave', releaseMagnet);
+      cta?.removeAttribute('style');
+      if (root.dataset.opening === 'running') clearOpening();
     };
   }, []);
 
+  const contact = <a href={`${basePath}/lien-he/`} className="contact-button" onClick={() => setOpen(false)}>Liên hệ</a>;
+
   return <div className="journey-ui" data-engine={engine} data-chapter={chapters[active].id} ref={shell}>
     <div className="visual-world" aria-hidden="true">
-      <picture className="static-atmosphere">
-        <source media="(max-aspect-ratio: 22/25)" srcSet={`${basePath}/atmosphere-mobile.webp`} />
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={`${basePath}/atmosphere-desktop.webp`} alt="" decoding="async" fetchPriority="low" />
-      </picture>
       <canvas ref={canvas} />
       <div className="world-shade" />
     </div>
@@ -145,9 +220,9 @@ export function Journey() {
         <button type="button" className="menu-toggle" aria-expanded={open} aria-controls="navigation" ref={menuButton} onClick={() => setOpen(!open)}>{open ? 'Đóng' : 'Menu'}<span aria-hidden="true" /></button>
         <nav id="navigation" className="navigation" data-open={open}>
           {navigation.map(([href, label]) => <a key={href} href={href} aria-current={href === `#${chapters[active].id}` || (href === '#body' && active >= 1 && active <= 3) ? 'location' : undefined} onClick={() => setOpen(false)}>{label}</a>)}
-          <div className="mobile-login"><MemberAccess /></div>
+          <div className="mobile-contact">{contact}</div>
         </nav>
-        <div className="desktop-login"><MemberAccess /></div>
+        <div className="desktop-contact">{contact}</div>
       </div>
       <div className="reading-progress" aria-hidden="true" />
     </header>

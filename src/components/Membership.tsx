@@ -4,16 +4,17 @@ import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 
 const endpoint = process.env.NEXT_PUBLIC_MEMBERSHIP_ENDPOINT;
 const memberUrl = process.env.NEXT_PUBLIC_MEMBER_URL;
+const consultationDialogId = 'consultation-dialog';
 
-function PrivacyCopy() {
+function PrivacyCopy({ contactPage = false }: { contactPage?: boolean }) {
   return <div className="privacy-copy">
-    <p>BFit dùng thông tin bạn cung cấp để liên hệ tư vấn về chương trình The First 20. Trình duyệt chỉ gửi thông tin khi kênh đăng ký đã mở và bạn chọn gửi yêu cầu.</p>
+    <p>BFit dùng thông tin bạn cung cấp để {contactPage ? 'phản hồi yêu cầu của bạn' : 'liên hệ tư vấn về chương trình The First 20'}. Trình duyệt chỉ gửi thông tin khi kênh đăng ký đã mở và bạn chọn gửi yêu cầu.</p>
     <p>Vui lòng tránh nhập hồ sơ y tế, chẩn đoán, thuốc đang dùng hoặc thông tin sức khỏe nhạy cảm. Bạn có thể yêu cầu BFit cập nhật hoặc xóa thông tin qua kênh liên hệ đã dùng để tư vấn.</p>
   </div>;
 }
 
-export function Membership() {
-  const dialog = useRef<HTMLDialogElement>(null);
+export function ConsultationForm({ contactPage = false }: { contactPage?: boolean }) {
+  const formId = useId();
   const request = useRef<AbortController | null>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const [channel, setChannel] = useState('email');
@@ -63,29 +64,54 @@ export function Membership() {
     }
   }
 
+  if (state === 'success') return <p className="consultation-success" ref={status} role="status" tabIndex={-1}>
+    {contactPage ? 'BFit đã nhận lời nhắn của bạn.' : 'BFit đã nhận yêu cầu tư vấn của bạn.'}
+  </p>;
+
+  const availability = !endpoint && <p className="form-notice" id={`${formId}-availability`}>
+    {contactPage ? 'Kênh tiếp nhận trực tuyến chưa mở.' : 'Kênh đăng ký trực tuyến chưa mở.'}
+  </p>;
+
+  return <form className="consultation-form" onSubmit={submit} aria-describedby={!endpoint ? `${formId}-availability` : undefined}>
+    {!contactPage && availability}
+    <fieldset className="consultation-fields" disabled={state === 'pending'}>
+      <label className="consultation-name">Họ và tên
+        <input name="name" autoComplete="name" required maxLength={100} onInput={(event) => event.currentTarget.setCustomValidity('')} />
+      </label>
+      <label>Phương thức liên hệ
+        <select name="channel" value={channel} onChange={(event) => setChannel(event.target.value)}>
+          <option value="email">Email</option><option value="phone">Điện thoại</option>
+        </select>
+      </label>
+      <label>{channel === 'email' ? 'Địa chỉ email' : 'Số điện thoại'}
+        <input key={channel} name="contact" type={channel === 'email' ? 'email' : 'tel'} autoComplete={channel === 'email' ? 'email' : 'tel'} pattern={channel === 'phone' ? '\\+?[0-9][0-9 .]{7,17}[0-9]' : undefined} required maxLength={140} />
+      </label>
+      <label className="consultation-message">{contactPage ? 'Nội dung lời nhắn' : 'Điều bạn muốn cải thiện'} <span>(tùy chọn)</span>
+        <textarea name="goal" maxLength={500} rows={contactPage ? 3 : 2} aria-describedby={`${formId}-note`} />
+        <small id={`${formId}-note`}>Vui lòng tránh nhập thông tin y tế nhạy cảm.</small>
+      </label>
+      <label className="consent"><input type="checkbox" name="consent" required /><span>Tôi đồng ý để BFit xử lý thông tin cho mục đích {contactPage ? 'phản hồi yêu cầu' : 'tư vấn'}.</span></label>
+    </fieldset>
+    <button className="text-link consultation-privacy" type="button" aria-expanded={showPrivacy} aria-controls={`${formId}-privacy`} onClick={() => setShowPrivacy(!showPrivacy)}>Chính sách dữ liệu</button>
+    <div id={`${formId}-privacy`} hidden={!showPrivacy}><PrivacyCopy contactPage={contactPage} /></div>
+    {state === 'error' && <p role="alert" className="form-notice">Chưa xác nhận gửi được yêu cầu. Vui lòng thử lại.</p>}
+    <button className="button button-bright form-submit" type="submit" disabled={!endpoint || state === 'pending'}>
+      {state === 'pending' ? 'Đang gửi…' : contactPage ? 'Gửi lời nhắn' : 'Gửi yêu cầu'}
+    </button>
+    {contactPage && availability}
+  </form>;
+}
+
+export function Membership() {
+  const dialog = useRef<HTMLDialogElement>(null);
   return <>
-    <button className="button button-bright" type="button" onClick={() => dialog.current?.showModal()}>Bắt đầu hành trình của bạn</button>
-    <dialog className="dialog" ref={dialog} aria-labelledby="consult-title">
+    <button className="button button-bright" type="button" aria-haspopup="dialog" aria-controls={consultationDialogId}
+      onClick={() => dialog.current?.showModal()}>Bắt đầu hành trình của bạn</button>
+    <dialog className="dialog" id={consultationDialogId} ref={dialog} aria-labelledby="consult-title">
       <button className="dialog-close" type="button" aria-label="Đóng" onClick={() => dialog.current?.close()}>×</button>
       <p className="kicker">The First 20</p>
       <h2 id="consult-title">Đăng ký tư vấn</h2>
-      {state === 'success' ? <p ref={status} role="status" tabIndex={-1}>BFit đã nhận yêu cầu tư vấn của bạn.</p> :
-        <form onSubmit={submit} aria-describedby={!endpoint ? 'consult-availability' : undefined}>
-          {!endpoint && <p className="form-notice" id="consult-availability">Kênh đăng ký trực tuyến chưa mở.</p>}
-          <fieldset disabled={!endpoint || state === 'pending'}>
-            <label>Họ và tên<input name="name" autoComplete="name" required maxLength={100} onInput={(event) => event.currentTarget.setCustomValidity('')} /></label>
-            <label>Phương thức liên hệ<select name="channel" value={channel} onChange={(event) => setChannel(event.target.value)}><option value="email">Email</option><option value="phone">Điện thoại</option></select></label>
-            <label>{channel === 'email' ? 'Địa chỉ email' : 'Số điện thoại'}
-              <input key={channel} name="contact" type={channel === 'email' ? 'email' : 'tel'} autoComplete={channel === 'email' ? 'email' : 'tel'} pattern={channel === 'phone' ? '\\+?[0-9][0-9 .]{7,17}[0-9]' : undefined} required maxLength={140} />
-            </label>
-            <label>Điều bạn muốn cải thiện <span>(tùy chọn)</span><textarea name="goal" maxLength={500} rows={2} aria-describedby="goal-note" /><small id="goal-note">Vui lòng tránh nhập thông tin y tế nhạy cảm.</small></label>
-            <label className="consent"><input type="checkbox" name="consent" required /><span>Tôi đồng ý để BFit xử lý thông tin cho mục đích tư vấn.</span></label>
-          </fieldset>
-          <button className="text-link" type="button" aria-expanded={showPrivacy} aria-controls="form-privacy" onClick={() => setShowPrivacy(!showPrivacy)}>Chính sách dữ liệu</button>
-          <div id="form-privacy" hidden={!showPrivacy}><PrivacyCopy /></div>
-          {state === 'error' && <p role="alert" className="form-notice">Chưa xác nhận gửi được yêu cầu. Vui lòng thử lại.</p>}
-          <button className="button button-bright form-submit" type="submit" disabled={!endpoint || state === 'pending'}>{state === 'pending' ? 'Đang gửi…' : 'Gửi yêu cầu'}</button>
-        </form>}
+      <ConsultationForm />
     </dialog>
   </>;
 }

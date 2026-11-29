@@ -3,7 +3,7 @@ import {
   InstancedMesh, Mesh, MeshPhysicalMaterial, Object3D, Vector3, Vector4,
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bezier, foilRibbon, helixPoint, infinityPoint, logoPoint, randomSequence, ribbon, spline, TAU, v } from './geometry';
+import { bezier, foilRibbon, helixPoint, logoPoint, randomSequence, ribbon, spline, TAU, timelinePoint, v } from './geometry';
 import { bendMaterial, growthMaterial, microSurface } from './kinetic-material';
 import type { Palette } from './materials';
 import type { Quality } from './sculptures';
@@ -60,7 +60,7 @@ export function connectivePassages(palette: Palette, quality: Quality) {
     const deflect=.49+(i%5)*.12;
     const path=spline(anchor,v(anchor.x+deflect,anchor.y-.19-(i%3)*.067,-.77-i*.029),
       v(rail.x+.27*Math.cos(i),rail.y-.28,-1.65-i*.022),rail);
-    aperture.push({path,from:.08+i*.019,to:.68+i*.023,width:(s)=>.0014+(.007+i%4*.003)*Math.sin(Math.PI*s)**.75});
+    aperture.push({path,from:.08+i*.019,to:.68+i*.023,width:(s)=>.0008+(.004+i%4*.0017)*Math.sin(Math.PI*s)**.75});
   }
   const apertureReach={value:0};
   const apertureMetal=palette.fiber.clone();
@@ -92,8 +92,8 @@ export function connectivePassages(palette: Palette, quality: Quality) {
   const neural = growingMesh(group, entryBranches, neuralMetal, neuralReach, quality.detail);
 
   const exit = v(...station[4]);
-  const contact = infinityPoint(.034);
-  const seamGuide=infinityPoint(.012).add(v(0,0,.115));
+  const contact = timelinePoint(.034);
+  const seamGuide=timelinePoint(.012).add(v(0,0,.115));
   const central = spline(exit, v(-1.36,.43,-38.18), v(-.36,.54,-41.42), seamGuide,contact);
   const timeBranches: Branch[] = [{ path: central, from: .12, to: .965, foil: true,
     width: (t) => .005 + (.033 + .30 * ease(.45,.88,t)) * (1-ease(.895,1,t)) }];
@@ -113,8 +113,8 @@ export function connectivePassages(palette: Palette, quality: Quality) {
   const converging = growingMesh(group, timeBranches, timeMetal, timeReach, quality.detail);
   return {
     group,
-    update(p: number) {
-      micro.visible=p>.029 && p<.114;
+    update(p: number, legacyAperture = true) {
+      micro.visible=legacyAperture && p>.029 && p<.114;
       apertureReach.value=1.18*ease(.030,.081,p);
       neural.visible = p > .208 && p < .396;
       converging.visible = p > .376 && p < .601;

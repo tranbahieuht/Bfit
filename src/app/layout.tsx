@@ -3,6 +3,7 @@ import '@fontsource-variable/manrope';
 import '@fontsource/be-vietnam-pro/400.css';
 import '@fontsource/be-vietnam-pro/500.css';
 import '@fontsource/ibm-plex-mono/400.css';
+import { openingBootstrap } from '../experience/entry-motion';
 import './globals.css';
 import './opening.css';
 
@@ -23,5 +24,8 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="vi"><body>{children}</body></html>;
+  return <html lang="vi" suppressHydrationWarning>
+    <head><script dangerouslySetInnerHTML={{ __html: openingBootstrap }} /></head>
+    <body>{children}</body>
+  </html>;
 }

@@ -1,10 +1,11 @@
 import {
-  type BufferGeometry, type Curve, DoubleSide, Group, IcosahedronGeometry, InstancedMesh, Mesh, MeshPhysicalMaterial, Object3D,
+  type BufferGeometry, type Curve, DoubleSide, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, Mesh, MeshPhysicalMaterial, Object3D,
   Vector3, Vector4,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bezier, foilRibbon, infinityPoint, parametric, ribbon, spline, TAU, v } from './geometry';
+import { bezier, foilRibbon, infinityPoint, parametric, ribbon, spline, TAU, timelinePoint, v } from './geometry';
 import { bendMaterial } from './kinetic-material';
+import { livingField } from './living-field';
 import { satin, type Palette } from './materials';
 import type { Quality } from './sculptures';
 import { ease } from './camera';
@@ -30,7 +31,7 @@ export function timeArchitecture(palette: Palette, quality: Quality) {
   exitMetal.transparent = true;
   exitMetal.depthWrite = false;
   exitMetal.emissiveIntensity = .04;
-  const curve = parametric(infinityPoint);
+  const curve = parametric(timelinePoint);
   const width = (t: number) => .45 + .42*Math.sin(TAU*t + .20)**2 + .07*Math.sin(TAU*t*2);
   const shape=foilRibbon(curve,quality.detail*12,quality.sides+27,width,TAU,true);
   group.add(new Mesh(shape,band));
@@ -54,7 +55,7 @@ export function timeArchitecture(palette: Palette, quality: Quality) {
   const dust: BufferGeometry[]=[];
   for(let i=0;i<Math.round(quality.threads*.27);i++){
     const t=.476+i*.017;
-    const start=infinityPoint(t);
+    const start=timelinePoint(t);
     const q=i*.82;
     const tip=v(1.12+Math.cos(q)*.68,.08+Math.sin(q)*.81,-57.1-i*.12);
     const path=spline(start,v(.06+Math.cos(q)*.82,.38+Math.sin(q)*.56,-49.62),
@@ -91,12 +92,12 @@ export function banaSculpture(palette: Palette, quality: Quality) {
   const group=new Group();
   const wave={value:new Vector4()};
   const surface=bendMaterial(satin(new MeshPhysicalMaterial({
-    color:0xc0c0c2,metalness:.86,roughness:.26,envMapIntensity:1.10,clearcoat:.42,
-    clearcoatRoughness:.215,side:DoubleSide,
+    color:0xcecece,metalness:.84,roughness:.31,envMapIntensity:1.41,clearcoat:.28,
+    clearcoatRoughness:.30,side:DoubleSide,
   })),wave,'core');
   const smoked=bendMaterial(new MeshPhysicalMaterial({
-    color:0x4e5156,metalness:.73,roughness:.24,envMapIntensity:.89,clearcoat:.67,
-    clearcoatRoughness:.23,side:DoubleSide,
+    color:0x5e5f61,metalness:.48,roughness:.32,envMapIntensity:.97,clearcoat:.56,
+    clearcoatRoughness:.24,side:DoubleSide,transparent:true,opacity:.44,depthWrite:false,
   }),wave,'core');
   const silver=bendMaterial(palette.fiber.clone(),wave,'core');
   silver.emissiveIntensity=.12;
@@ -130,6 +131,8 @@ export function banaSculpture(palette: Palette, quality: Quality) {
   const micro=new Group();
   group.add(micro);
   combine(micro,filaments,silver);
+  const field = livingField(quality.detail >= 32, false);
+  group.add(field.group);
   const signals=new InstancedMesh(new IcosahedronGeometry(1,1),palette.synapse,windings.length);
   signals.frustumCulled=false;
   group.add(signals);
@@ -141,12 +144,15 @@ export function banaSculpture(palette: Palette, quality: Quality) {
   return {
     group,
     exit: getPointOnShell,
+    resize: field.resize,
     update(t:number,p:number,x:number,y:number) {
       const activation=ease(.59,.63,p)*(1-ease(.716,.757,p));
       wave.value.set(t,Math.sin(t*.62)*.72,.76,.085 * activation);
       group.rotation.set(.04+y*.075,.19+(p-.63)*.82+x*.11,.10+.077*Math.sin(t*.48));
       group.scale.setScalar(.99+.024*Math.sin(t*1.13)+.026*ease(.603,.704,p));
       micro.visible=p>.595 && p<.74;
+      field.update(t, 1.24 * ease(.566,.631,p) * (1 - ease(.721,.774,p)), x, y);
+      field.group.rotation.set(.10 * Math.sin(t * .21), -.14 + .12 * Math.sin(t * .17), -.10);
       for(const [i,route] of windings.entries()){
         const ratio=(t*.12+i*.3819)%1;
         route.getPointAt(ratio,mover.position);
@@ -159,6 +165,75 @@ export function banaSculpture(palette: Palette, quality: Quality) {
       }
       signals.instanceMatrix.needsUpdate=true;
     },
-    dispose(){surface.dispose();smoked.dispose();silver.dispose();},
+    dispose(){field.dispose();surface.dispose();smoked.dispose();silver.dispose();},
+  };
+}
+
+export function livingLoop(palette: Palette, quality: Quality) {
+  const group = new Group();
+  const reveal = { value: 0 };
+  const sweep = { value: 0 };
+  const material = satin(palette.titanium.clone());
+  material.color.setHex(0xa3a3a3);
+  material.roughness = .36;
+  material.envMapIntensity = 1.62;
+  material.emissive.setHex(0x878787);
+  material.transparent = true;
+  material.depthWrite = false;
+  material.forceSinglePass = true;
+  const finish = material.onBeforeCompile;
+  material.customProgramCacheKey = () => 'bfit-living-loop';
+  material.onBeforeCompile = (shader, renderer) => {
+    finish(shader, renderer);
+    shader.uniforms.loopReveal = reveal;
+    shader.uniforms.loopSweep = sweep;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float routePhase; varying float route;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nroute = routePhase;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float loopReveal, loopSweep; varying float route;')
+      .replace('#include <opaque_fragment>', `
+        float front = 1.0 - smoothstep(loopReveal - .13, loopReveal, route);
+        float gleam = .5 + .5 * cos(route * 12.5664 - loopSweep);
+        outgoingLight *= 1.0 + .18 * gleam * gleam;
+        diffuseColor.a *= front;
+        #include <opaque_fragment>`);
+  };
+  const lanes: BufferGeometry[] = [];
+  const segments = quality.detail * 7;
+  const sides = quality.sides + 8;
+  for (let i = 0; i < 3; i++) {
+    const curve = parametric((t) => {
+      const point = infinityPoint(t);
+      const offset = (i - 1) * .10;
+      return v((point.x - 1.55) * (1.12 + offset), (point.y - .08) * (1.13 - .21 * i) + offset,
+        (point.z + 45.7) * (.74 + offset) + offset * 1.45);
+    });
+    const ribbon = foilRibbon(curve, segments, sides,
+      (t) => (.026 + (i === 1 ? .22 : .052) * Math.sin(Math.PI * t + .22 * i) ** 2), TAU, true);
+    const phase = new Float32Array((segments + 1) * sides);
+    for (let row = 0; row <= segments; row++) {
+      // Both ends grow from the crossing and resolve into a single continuous loop.
+      const approach = 1 - Math.abs(2 * row / segments - 1) + .08 * i;
+      phase.fill(approach, row * sides, (row + 1) * sides);
+    }
+    ribbon.setAttribute('routePhase', new Float32BufferAttribute(phase, 1));
+    lanes.push(ribbon);
+  }
+  combine(group, lanes, material);
+  group.position.set(1.35, -.52, -83.45);
+  return {
+    group,
+    update(t: number, p: number, narrow: boolean) {
+      const presence = ease(.791, .831, p) * (1 - ease(.852, .876, p));
+      group.visible = presence > .004;
+      material.opacity = .96 * presence;
+      material.emissiveIntensity = .16 * presence;
+      reveal.value = 1.39 * ease(.791, .840, p);
+      sweep.value = t * .63 + p * 12;
+      group.rotation.set(.13, -.20 + .15 * ease(.810, .851, p), -.13 + .026 * Math.sin(t * .35));
+      group.scale.setScalar((.78 + .20 * ease(.805, .846, p)) * (narrow ? .89 : 1));
+    },
+    dispose() { material.dispose(); },
   };
 }

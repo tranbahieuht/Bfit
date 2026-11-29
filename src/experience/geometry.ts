@@ -269,6 +269,14 @@ export function helixLamella(strand: number, detail: number, sides: number) {
   return geometry;
 }
 
+export function timelinePoint(t: number) {
+  const angle = TAU * t;
+  const x = Math.sin(angle);
+  const y = Math.cos(angle);
+  return v(1.55 + 2.60 * x, .08 + .72 * y + .27 * Math.sin(2 * angle - .46) + .43 * x,
+    -45.7 + .94 * y + .40 * Math.sin(2 * angle + .17));
+}
+
 export function infinityPoint(t: number) {
   const angle = TAU * t;
   const x = Math.cos(angle);

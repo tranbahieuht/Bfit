@@ -1,0 +1,112 @@
+import {
+  Float32BufferAttribute, Group, Matrix3, Matrix4, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Vector3,
+} from 'three';
+import { basePath } from '../components/content';
+import { livingHelix, satin, type HelixMotion } from './materials';
+
+export type OpeningQuality = 'studio' | 'compact';
+
+async function readModel(name: string) {
+  const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
+    import('three/addons/loaders/GLTFLoader.js'),
+    import('three/addons/libs/meshopt_decoder.module.js'),
+  ]);
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const { scene } = await loader.loadAsync(`${basePath}/cgi/opening/${name}.glb`);
+  scene.updateMatrixWorld(true);
+  const meshes: Mesh[] = [];
+  scene.traverse((object) => {
+    if (object instanceof Mesh) meshes.push(object);
+  });
+  return meshes;
+}
+
+// The decode transform belongs in the vertices so projection and deformation use scene units.
+function stageGeometry(mesh: Mesh) {
+  const geometry = mesh.geometry;
+  const point = new Vector3();
+  const direction = new Matrix3().getNormalMatrix(mesh.matrixWorld);
+  const vectorBasis = new Matrix3().setFromMatrix4(mesh.matrixWorld);
+  const normalRotation = new Matrix3().setFromMatrix4(new Matrix4().extractRotation(mesh.matrixWorld));
+  const positions = geometry.getAttribute('position');
+  const normals = geometry.getAttribute('normal');
+  const position = new Float32Array(positions.count * 3);
+  const normal = new Float32Array(normals.count * 3);
+  for (let i = 0; i < positions.count; i++) {
+    point.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld).toArray(position, i * 3);
+    point.fromBufferAttribute(normals, i).applyMatrix3(direction).normalize().toArray(normal, i * 3);
+  }
+  geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new Float32BufferAttribute(normal, 3));
+  for (const type of ['position', 'normal'] as const) {
+    const morphs = geometry.morphAttributes[type];
+    if (!morphs) continue;
+    geometry.morphAttributes[type] = morphs.map((attribute) => {
+      const values = new Float32Array(attribute.count * 3);
+      for (let i = 0; i < attribute.count; i++) {
+        point.fromBufferAttribute(attribute, i).applyMatrix3(type === 'position' ? vectorBasis : normalRotation);
+        point.toArray(values, i * 3);
+      }
+      const morph = new Float32BufferAttribute(values, 3);
+      morph.name = attribute.name;
+      return morph;
+    });
+  }
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+export async function loadOpeningLogo(quality: OpeningQuality) {
+  const meshes = await readModel(`logo-${quality}`);
+  const ordered = ['Crown', 'Heel'].map((name) => meshes.find((mesh) => mesh.name === name));
+  const materials = new Set(meshes.flatMap((mesh) => mesh.material));
+  materials.forEach((material) => material.dispose());
+  if (!ordered.every((mesh) => mesh?.geometry.morphAttributes.position?.length === 1)) {
+    meshes.forEach((mesh) => mesh.geometry.dispose());
+    throw new Error('The opening mesh must have both foil bands and their Aperture pose.');
+  }
+  return ordered.map((mesh) => stageGeometry(mesh!));
+}
+
+export async function loadOpeningDNA(quality: OpeningQuality, motion: HelixMotion) {
+  const meshes = await readModel(`dna-${quality}`);
+  const originals = new Set(meshes.flatMap((mesh) => mesh.material));
+  const group = new Group();
+  const parts: Mesh<Mesh['geometry'], MeshPhysicalMaterial>[] = [];
+  const light = { value: .50 };
+  const growth = { value: 0 };
+  const ligatureGrowth = { value: -5 };
+  for (const mesh of meshes) {
+    if (!(mesh.material instanceof MeshStandardMaterial)) {
+      mesh.geometry.dispose();
+      continue;
+    }
+    const veil = mesh.material.name === 'Translucent filaments';
+    const foil = mesh.material.name === 'Satin ribbons';
+    const ligature = mesh.material.name === 'Fine silver ligatures';
+    const geometry = stageGeometry(mesh);
+    const material = livingHelix(satin(new MeshPhysicalMaterial({
+      color: mesh.material.color,
+      metalness: mesh.material.metalness,
+      roughness: mesh.material.roughness,
+      clearcoat: foil ? .08 : .06,
+      clearcoatRoughness: .35,
+      envMapIntensity: foil ? 1.46 : .78,
+      transparent: veil, depthWrite: !veil, opacity: veil ? .38 : 1,
+    })), motion, .24, light, ligature ? ligatureGrowth : growth, !!geometry.getAttribute('_dna_center'));
+    const part = new Mesh(geometry, material);
+    parts.push(part);
+    group.add(part);
+  }
+  originals.forEach((material) => material.dispose());
+  return {
+    group, light, growth, ligatureGrowth,
+    dispose() {
+      for (const part of parts) {
+        part.geometry.dispose();
+        part.material.dispose();
+      }
+    },
+  };
+}

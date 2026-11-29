@@ -2,6 +2,8 @@
 
 Website giới thiệu BFit, một thương hiệu thuộc Banana Group. Tám chương kết nối logo titan, DNA, mạng neuron, dải vô cực và BANA trong một hành trình WebGL điều khiển bằng cuộn trang.
 
+[Quy trình dựng ảnh CGI bằng Blender và Cycles](tools/cgi/README.md) mô tả cách tái tạo bộ ảnh duyệt và kiểm tra mesh logo trong Three.js.
+
 ## Hero → Body
 
 Đợt này dựng lại phần mở đầu và đoạn camera đi từ logo vào cấu trúc BODY. Mốc 100% của đoạn này tương ứng với điểm bắt đầu chương BODY. Bộ ảnh kiểm thử lưu cục bộ trong `review/hero-body/` ghi lại năm trạng thái trên desktop và điện thoại.
@@ -55,8 +57,8 @@ Project sử dụng Node.js 26.x trong **Settings → Build and Deployment**. Kh
 
 ### Đăng ký tư vấn và cổng thành viên
 
-- `NEXT_PUBLIC_MEMBER_URL` trỏ tới cổng thành viên. Khi để trống, nút Member Login hiển thị trạng thái chưa mở.
-- `NEXT_PUBLIC_MEMBERSHIP_ENDPOINT` trỏ tới endpoint HTTPS tiếp nhận đăng ký. Khi để trống, form hiển thị trạng thái chưa mở và khóa các trường nhập.
+- Nút Liên hệ trên thanh điều hướng mở trang `/lien-he/`. Trang này dùng cùng kênh tiếp nhận với biểu mẫu trong mục Membership.
+- `NEXT_PUBLIC_MEMBERSHIP_ENDPOINT` trỏ tới endpoint HTTPS tiếp nhận đăng ký. Khi để trống, khách vẫn có thể điền biểu mẫu và nút gửi sẽ bị khóa.
 - Form gửi `POST` với `Content-Type: application/json` và các trường `name`, `channel` (`email` hoặc `phone`), `contact`, `goal` và `consent`. Endpoint cần xác thực và lưu bản đăng ký, sau đó trả JSON `{"ok":true}` với mã 2xx để giao diện hiển thị thành công. Nếu endpoint khác origin, cấu hình CORS cho origin website và hỗ trợ preflight `OPTIONS`.
 - Trước khi mở form, triển khai xử lý dữ liệu và chống gửi lặp ở endpoint. Cập nhật nội dung chính sách trong `Membership.tsx` để phản ánh thông tin liên hệ và cách BFit xử lý dữ liệu thực tế. Website minh họa BANA bằng hội thoại dựng sẵn.
 
