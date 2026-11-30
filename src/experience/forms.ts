@@ -1,12 +1,11 @@
 import {
-  type BufferGeometry, type Curve, DoubleSide, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, Mesh, MeshPhysicalMaterial, Object3D,
+  BufferGeometry, type Curve, DoubleSide, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, Mesh, MeshPhysicalMaterial, Object3D,
   Vector3, Vector4,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bezier, foilRibbon, infinityPoint, moebiusRibbon, parametric, ribbon, spline, TAU, timelinePoint, v } from './geometry';
 import { bendMaterial } from './kinetic-material';
-import { livingField } from './living-field';
-import { satin, spectralCoat, type Palette } from './materials';
+import { satin, spectralCoat, translucent, type Palette } from './materials';
 import type { Spectrum } from './spectrum';
 import type { Quality } from './sculptures';
 import { ease } from './camera';
@@ -20,12 +19,13 @@ function combine(target: Group, geometries: BufferGeometry[], material: MeshPhys
 export function timeArchitecture(palette: Palette, quality: Quality, spectrum: Spectrum) {
   const group = new Group();
   const wave = { value: new Vector4() };
-  const band = spectralCoat(bendMaterial(satin(palette.titanium.clone()),wave,'time',spectrum), spectrum, 'time');
-  band.color.setHex(0x9e9ea1);
-  band.roughness = .284;
-  band.envMapIntensity = .93;
-  band.clearcoat = .16;
-  const edge = bendMaterial(palette.fiber.clone(),wave,'time',spectrum);
+  const band = spectralCoat(bendMaterial(translucent(satin(palette.titanium.clone())),wave,'time',spectrum), spectrum, 'time');
+  band.color.setHex(0x858ec3);
+  band.metalness = .28;
+  band.roughness = .269;
+  band.envMapIntensity = .81;
+  band.clearcoat = .31;
+  const edge = bendMaterial(translucent(palette.fiber.clone()),wave,'time',spectrum);
   edge.emissiveIntensity = .15;
   edge.envMapIntensity = .93;
   const exitMetal = bendMaterial(edge.clone(),wave,'time',spectrum);
@@ -34,7 +34,7 @@ export function timeArchitecture(palette: Palette, quality: Quality, spectrum: S
   exitMetal.forceSinglePass = true;
   exitMetal.emissiveIntensity = .04;
   const curve = parametric(timelinePoint);
-  const width = (t: number) => .49 + .57*Math.sin(TAU*t + .20)**2 + .07*Math.sin(TAU*t*2);
+  const width = (t: number) => .36 + .45*Math.sin(TAU*t + .20)**2 + .06*Math.sin(TAU*t*2);
   const shape=moebiusRibbon(curve,quality.detail*11,quality.sides+19,width);
   group.add(new Mesh(shape,band));
 
@@ -59,7 +59,7 @@ export function timeArchitecture(palette: Palette, quality: Quality, spectrum: S
     const t=.476+i*.017;
     const start=timelinePoint(t);
     const q=i*.82;
-    const tip=petal(i % 4).getPointAt((.12 + i*.171)%1).add(v(1.12,.08,-58.6));
+    const tip=sepalPoint((.12+i*.171)%1, .05+i*.11, i%3).add(v(1.12,.08,-58.6));
     const path=spline(start,v(.06+Math.cos(q)*.82,.38+Math.sin(q)*.56,-49.62),
       v(1.88 + Math.cos(q)*.48,.07+Math.sin(q)*.71,-53.7),tip);
     dust.push(ribbon(path,54,8,(t)=>.005 + .018*Math.sin(Math.PI*t)**1.65,.008,.4));
@@ -69,112 +69,121 @@ export function timeArchitecture(palette: Palette, quality: Quality, spectrum: S
   combine(exits,dust,exitMetal);
   return {
     group,
-    update(t:number,p:number,detail:number) {
+    update(t:number,p:number,detail:number,presence:number) {
       wave.value.set(t,43.8+2.9*ease(.438,.571,p),1.24,.080);
+      band.opacity = .76*presence;
+      edge.opacity = .82*presence;
       edge.emissive.copy(spectrum.chromaEdge.value);
-      finish.visible=p>.432 && p<.575 && detail > .6;
-      exitMetal.opacity=1-ease(.558,.617,p);
+      finish.visible=p>.432 && p<.575 && detail > .6 && presence > .05;
+      exitMetal.opacity=(1-ease(.558,.617,p)) * (.12+.58*presence);
       exits.visible=exitMetal.opacity>.002;
     },
     dispose(){band.dispose();edge.dispose();exitMetal.dispose();},
   };
 }
 
-function petal(order: number) {
-  const pivot=(order*.76)+.27;
-  return parametric((t)=>{
-    const a=t*TAU;
-    const x=(.82+.13*order)*Math.cos(a)+.27*Math.sin(a*2+.4*order);
-    const y=(1.39-.11*order)*Math.sin(a)+.12*Math.cos(a*2+.7);
-    const z=(.43+.06*order)*Math.sin(a+.86)+.21*Math.sin(a*2+.53);
-    return v(x*Math.cos(pivot)-z*Math.sin(pivot),y+.06*(order-1),x*Math.sin(pivot)+z*Math.cos(pivot));
-  });
+function sepalPoint(t: number, u: number, order: number) {
+  // Matches the open contours of the photographed shell in tools/cgi/rebirth.py.
+  const sine = Math.sin(Math.PI*t);
+  const taper = sine**.79;
+  const angle = -.67 + (4.23-.28*order)*u + .61*(t-.45) + .46*order + .15*sine;
+  const width = (.89-.134*order)*taper*(1+.19*Math.cos(angle*2.3+.18));
+  const ridge = (.026+.012*Math.cos(8*angle+TAU*t))*taper;
+  const center = (.30+.13*order)*sine*(1-t)+.32*(t-.5);
+  const height = -1.47+3.01*t+.28*order*(t-.23)
+    + (.13+.21*order)*Math.sin(angle-.3)*taper*t**1.3;
+  return v(center+(width+ridge)*Math.cos(angle),height,-(.71*width+ridge)*Math.sin(angle)-.17*Math.sin(Math.PI*t+order));
+}
+
+function shellLayer(order: number, rows: number, columns: number) {
+  const points: number[] = [], buds: number[] = [], triangles: number[] = [];
+  for (let i=0;i<=rows;i++) {
+    const t=.075+.874*i/rows;
+    for (let j=0;j<=columns;j++) {
+      const u=j/columns;
+      const p=sepalPoint(t,u,order);
+      points.push(p.x,p.y,p.z);
+      buds.push(.39*p.x,.79*p.y,.36*p.z-.16*t);
+      if(i===rows || j===columns) continue;
+      const k=i*(columns+1)+j;
+      triangles.push(k,k+columns+1,k+1,k+1,k+columns+1,k+columns+2);
+    }
+  }
+  const mesh = new BufferGeometry().setAttribute('position',new Float32BufferAttribute(points,3));
+  mesh.setIndex(triangles);
+  mesh.computeVertexNormals();
+  mesh.morphAttributes.position = [new Float32BufferAttribute(buds,3)];
+  return mesh;
 }
 
 export function banaSculpture(palette: Palette, quality: Quality, spectrum: Spectrum) {
-  const group=new Group();
-  const wave={value:new Vector4()};
-  const surface=spectralCoat(bendMaterial(satin(new MeshPhysicalMaterial({
-    color:0xcecece,metalness:.89,roughness:.30,envMapIntensity:1.26,clearcoat:.28,
-    clearcoatRoughness:.30,side:DoubleSide,
-  })),wave,'core',spectrum), spectrum, 'core');
-  const smoked=spectralCoat(bendMaterial(new MeshPhysicalMaterial({
-    color:0x5e5f61,metalness:.48,roughness:.32,envMapIntensity:.97,clearcoat:.56,
-    clearcoatRoughness:.26,side:DoubleSide,transparent:true,opacity:.44,depthWrite:false,forceSinglePass:true,
-  }),wave,'core',spectrum), spectrum, 'glass');
-  const silver=bendMaterial(palette.fiber.clone(),wave,'core',spectrum);
-  silver.emissiveIntensity=.25;
-  const skins:BufferGeometry[]=[];
-  const inner:BufferGeometry[]=[];
-  const filaments:BufferGeometry[]=[];
-  const windings: Curve<Vector3>[]=[];
-  for(let i=0;i<4;i++){
-    const shape=petal(i);
-    windings.push(shape);
-    skins.push(foilRibbon(shape,quality.detail*6,quality.sides+16,
-      (t)=>.24 + .33*Math.sin(TAU*t + .29*i)**2 + .09*Math.sin(t*TAU*2+.38*i),TAU,true));
-    const internal=parametric((t)=>{
-      const p=shape.getPoint(t);
-      return p.multiplyScalar(.62).add(v(.14*Math.cos(t*TAU*2),0,.12*Math.sin(t*TAU)));
-    });
-    inner.push(foilRibbon(internal,quality.detail*5,quality.sides+12,
-      (t)=>.16+.16*Math.sin(t*TAU+.7)**2,TAU,true));
-    for(let j=0;j<(quality.detail>=27?5:3);j++){
-      // The small paths spring off one continuous petal and return to the facing one.
-      const a=shape.getPoint(.115+j*.166);
-      const b=shape.getPoint((.23+j*.166)%1).multiplyScalar(.50);
-      const c=petal((i+1)%4).getPoint((.38+j*.166)%1).multiplyScalar(.81);
-      const path=bezier(a,a.clone().lerp(b,.78).add(v(.13,-.09,.18)),b,c);
-      filaments.push(ribbon(path,34,8,(t)=>.003+.015*Math.sin(Math.PI*t)**2,.008,.4));
-      windings.push(path);
+  const group = new Group();
+  const wave = { value: new Vector4() };
+  const surface = spectralCoat(bendMaterial(translucent(satin(new MeshPhysicalMaterial({
+    color: 0x91aed7, metalness: .11, roughness: .26, envMapIntensity: .69,
+    clearcoat: .43, clearcoatRoughness: .24, side: DoubleSide,
+  }))),wave,'core',spectrum),spectrum,'glass');
+  const veins = bendMaterial(translucent(palette.fiber.clone()),wave,'core',spectrum);
+  veins.metalness = .05;
+  veins.emissiveIntensity = .23;
+  veins.color.setHex(0x839ecd);
+  const shells: Mesh<BufferGeometry, MeshPhysicalMaterial>[] = [];
+  const filaments: BufferGeometry[] = [];
+  const paths: Curve<Vector3>[] = [];
+  const spine = bezier(v(.09,-1.15,.06),v(.54,-.48,-.01),v(-.57,.56,.13),v(.13,1.30,.04));
+  for (let layer=0;layer<3;layer++){
+    const shell = new Mesh(shellLayer(layer,quality.detail*2,quality.sides*2),surface);
+    shell.renderOrder = 1 + layer;
+    shells.push(shell);
+    group.add(shell);
+    for(let j=0;j<(quality.detail>=27 ? 4 : 3);j++) {
+      const lane = layer%2 ? .983-j*.067 : .017+j*.067;
+      const trace = parametric((t)=>sepalPoint(.084+.859*t,lane,layer).multiplyScalar(1.004));
+      paths.push(trace);
+      filaments.push(ribbon(trace,104,7,(t)=>.0018+.0064*Math.sin(Math.PI*t)**1.32,.0045));
     }
   }
-  combine(group,skins,surface);
-  combine(group,inner,smoked);
-  const micro=new Group();
-  group.add(micro);
-  combine(micro,filaments,silver);
-  const field = livingField(quality.detail >= 32, false, spectrum);
-  group.add(field.group);
-  const signals=new InstancedMesh(new IcosahedronGeometry(1,1),palette.synapse,windings.length);
-  signals.frustumCulled=false;
-  group.add(signals);
-  const mover=new Object3D();
-  group.position.set(1.12,.08,-58.6);
-  function getPointOnShell(turn:number,destination:Vector3){
-    return windings[0].getPointAt(turn,destination);
+  for(let i=0;i<7;i++) {
+    const root=spine.getPointAt(.18+.1*i);
+    const end=sepalPoint(.36+.059*i,i%2 ? .07 : .86,i%3);
+    const path=bezier(root,root.clone().lerp(end,.38).add(v(0,.23,.14)),root.clone().lerp(end,.72),end);
+    paths.push(path);
+    filaments.push(ribbon(path,35,7,(t)=>.0023+.0075*Math.sin(Math.PI*t),.0045));
   }
+  filaments.push(foilRibbon(spine,quality.detail*3,quality.sides+10,
+    (t)=>.04+.47*Math.sin(Math.PI*t)**1.68,1.45));
+  combine(group,filaments,veins);
+  const signals = new InstancedMesh(new IcosahedronGeometry(1,0),palette.synapse,paths.length);
+  signals.frustumCulled = false;
+  group.add(signals);
+  const mover = new Object3D();
+  group.position.set(1.12,.08,-58.6);
   return {
     group,
-    exit: getPointOnShell,
-    resize: field.resize,
-    update(t:number,p:number,x:number,y:number,detail:number) {
-      const activation=ease(.59,.63,p)*(1-ease(.716,.757,p));
-      const gathering=ease(.545,.626,p);
-      wave.value.set(t,Math.sin(t*.62)*.72,.76,.085 * activation);
-      group.rotation.set(.04+y*.075,.19+(p-.63)*.82+x*.11+.39*(1-gathering),.10+.05*Math.sin(t*.39));
-      group.scale.setScalar(.73+.26*gathering+.019*Math.sin(t*.93)*activation+.024*ease(.603,.704,p));
-      surface.envMapIntensity = .74 + .50 * gathering;
-      smoked.opacity = .18 + .26 * gathering;
-      silver.emissive.copy(spectrum.chromaEdge.value).lerp(spectrum.chromaBody.value, .53);
-      micro.visible=p>.580 && p<.74 && detail > .6;
-      field.update(t, (1.38 + .25 * detail) * ease(.545,.631,p) * (1 - ease(.721,.774,p)), x, y);
-      field.group.rotation.set(.10 * Math.sin(t * .21), -.14 + .12 * Math.sin(t * .17), -.10);
-      signals.count = Math.ceil(windings.length * detail);
-      for(let i=0;i<signals.count;i++){
-        const route=windings[i];
-        const ratio=(t*(.092+(i%4)*.012)+i*.3819)%1;
-        route.getPointAt(ratio,mover.position);
+    exit(turn: number, point: Vector3) { return point.copy(sepalPoint(turn,.07,0)); },
+    update(t: number,p: number,x: number,y: number,detail: number,presence: number) {
+      const focus=ease(.542,.625,p)*(1-ease(.717,.784,p));
+      const opening=ease(.548,.619,p);
+      wave.value.set(t,Math.sin(t*.51)*.66,.82,.066*focus);
+      group.rotation.set(.035+y*.04,.08+(p-.63)*.51+x*.13,.036);
+      surface.opacity=(.38+.31*opening)*presence;
+      veins.opacity=(.31+.54*opening)*presence;
+      veins.emissive.copy(spectrum.chromaEdge.value).lerp(spectrum.chromaLight.value,.45);
+      for(const shell of shells) shell.morphTargetInfluences![0]=1-opening;
+      signals.count = Math.ceil(paths.length*detail*presence);
+      for(let i=0;i<signals.count;i++) {
+        const step = (t*(.082+(i%4)*.012)+i*.417)%1;
+        paths[i].getPointAt(step,mover.position);
         const phase=mover.position.z*1.8-t*.57;
         mover.position.x+=wave.value.w*.68*Math.sin(phase);
         mover.position.y+=wave.value.w*.49*Math.cos(phase*1.37+.8);
-        mover.scale.setScalar(activation * (.012 + (i%3)*.005)*Math.sin(Math.PI*ratio)**2);
+        mover.scale.setScalar((.014+.008*(i%3))*Math.sin(Math.PI*step)**2*focus*presence);
         mover.updateMatrix();
         signals.setMatrixAt(i,mover.matrix);
       }
       signals.instanceMatrix.needsUpdate=true;
     },
-    dispose(){field.dispose();surface.dispose();smoked.dispose();silver.dispose();},
+    dispose() { surface.dispose(); veins.dispose(); },
   };
 }
 

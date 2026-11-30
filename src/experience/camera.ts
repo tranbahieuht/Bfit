@@ -94,7 +94,7 @@ export function openingFrame(aspect: number, height: number) {
   // The still and the title in opening.css share this frame.
   return {
     center: Math.min(.405, Math.max(.37, .30 + .12 * aspect)),
-    width: Math.min(.94 * aspect, Math.min(.92, Math.max(.74, 1.4 - 275 / height))),
+    width: Math.min(.96 * aspect, Math.min(.96, Math.max(.74, 1.4 - 255 / height))),
   };
 }
 

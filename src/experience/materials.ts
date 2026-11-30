@@ -68,6 +68,13 @@ export function satin(titanium: MeshPhysicalMaterial) {
 type LogoLight = { value: Vector2 };
 export type HelixMotion = { value: Vector3 };
 
+export function translucent(material: MeshPhysicalMaterial) {
+  material.transparent = true;
+  material.forceSinglePass = true;
+  material.depthWrite = false;
+  return material;
+}
+
 export const helixDeformation = /* glsl */`
   uniform vec3 helixMotion;
   mat2 torsion(float depth) {
@@ -296,7 +303,7 @@ export function livingHelix(
         outgoingLight += lumen * bio * chromaMotion.z * (.35 + .43*helixReflex);
         float form = smoothstep(0.0, .83, revealDistance);
         outgoingLight *= dnaLight * form;
-        diffuseColor.a *= form;
+        diffuseColor.a *= form * (.49 + .51*smoothstep(.07,.72,contour));
         #include <opaque_fragment>`);
   };
   return material;
@@ -315,12 +322,12 @@ export function materials(
     color: 0xbdbdbd, metalness: .97, roughness: .32,
     clearcoat: .12, clearcoatRoughness: .31, side: DoubleSide, envMapIntensity: 1.07,
   })), logoLight);
-  const lamella = livingHelix(satin(new MeshPhysicalMaterial({
-    color: 0x969595, metalness: .91, roughness: .38,
-    clearcoat: .09, clearcoatRoughness: .43, side: DoubleSide, envMapIntensity: .76,
-  })), helixMotion, .94, spectrum);
-  const membrane = livingHelix(new MeshPhysicalMaterial({ color: 0x62666a, metalness: .82, roughness: .39,
-    clearcoat: .07, side: DoubleSide, envMapIntensity: .81 }), helixMotion, .67, spectrum);
+  const lamella = livingHelix(translucent(satin(new MeshPhysicalMaterial({
+    color: 0x76abae, metalness: .16, roughness: .29,
+    clearcoat: .34, clearcoatRoughness: .28, side: DoubleSide, envMapIntensity: .66,
+  }))), helixMotion, .94, spectrum);
+  const membrane = livingHelix(translucent(new MeshPhysicalMaterial({ color: 0x779dad, metalness: .06, roughness: .34,
+    clearcoat: .20, side: DoubleSide, envMapIntensity: .58 })), helixMotion, .67, spectrum);
   const nickel = new MeshPhysicalMaterial({
     color: 0xe3eaf6, metalness: .39, roughness: .25, envMapIntensity: 1.41,
     emissive: 0xa5b4ca, emissiveIntensity: .11, clearcoat: .66, clearcoatRoughness: .2,

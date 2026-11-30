@@ -1,5 +1,18 @@
 # BFit · CGI stills
 
+## Project Rebirth
+
+`rebirth.py` stages five new Cycles shots with the approved monogram, translucent DNA, layered somas and dendrites, an iridescent infinity ribbon, and BANA's three open membranes. The PNGs have alpha for the browser compositor. Save editable Blender scenes separately from the web delivery. The six additional BANA frames use the same lighting and geometry with authored camera positions and optical signals.
+
+```powershell
+node tools/cgi/export-monogram.cjs review/cgi/monogram.json
+python -B tools/cgi/rebirth.py --monogram review/cgi/monogram.json --out review/rebirth/renders --width 1152 --samples 54 --save-scenes
+python -B tools/cgi/rebirth.py --monogram review/cgi/monogram.json --out review/rebirth/renders --width 832 --samples 36 --bana-sequence
+python -B tools/cgi/pack_rebirth.py --source review/rebirth/source/nebula.png --renders review/rebirth/renders --review review/rebirth/keyframes --public public/cgi/rebirth
+```
+
+Use Blender 5.3 or its Python module for Cycles and install Pillow and NumPy for packing. The nebula source was created with built-in imagegen. The retained prompt and source are under `review/rebirth/source/`. The staged grades are visible in `review/rebirth/keyframes/`. The WebP deployment includes separate wide and portrait sky crops, reduced-motion skies, and the interior subject frames used in [rebirth-film.ts](../../src/experience/rebirth-film.ts). The live logo uses its original projected Cycles lighting and geometry within the new sky.
+
 The scene builders produce five Cycles plates and a macro view of the monogram. Each scene has its own camera, studio lighting, and materials.
 
 ## Render

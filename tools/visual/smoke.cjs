@@ -23,13 +23,15 @@ async function desktop(browser) {
     await page.keyboard.press('Enter');
     await chapter(page, 'body');
     assert.equal(new URL(page.url()).hash, '#body');
+    await page.waitForSelector(`${surface}[data-rebirth-shot="body"]`, {timeout, state: 'attached'});
     const previousScroll = await page.evaluate(() => scrollY);
     await page.mouse.move(720, 470);
     await page.mouse.wheel(0, 180);
     await page.waitForFunction((top) => scrollY > top + 50, previousScroll);
     await page.locator('#navigation a[href="#bana"]').click();
     await chapter(page, 'bana');
-    passed('Cold-load opening, keyboard hero CTA, native wheel scroll, BANA navigation anchor');
+    await page.waitForSelector(`${surface}[data-rebirth-shot="bana"]`, {timeout, state: 'attached'});
+    passed('Cold opening, native wheel, keyboard BODY anchor and BANA anchor load the photographed scenes');
 
     for (const [position, landmark] of [[1, 'membership'], [.21, 'body'], [.89, 'return'], [0, 'origin']]) {
       await page.evaluate((position) => scrollTo({top: (document.documentElement.scrollHeight-innerHeight)*position, behavior: 'instant'}), position);
@@ -150,7 +152,7 @@ async function fallback(browser) {
         await image.decode();
         return {url, width: image.naturalWidth};
       });
-      assert.match(art?.url ?? '', new RegExp('atmosphere-' + id));
+      assert.match(art?.url ?? '', new RegExp('sky-' + id));
       assert.ok(art.width >= 700);
     }
     passed('All four interior chapters load their baked atmosphere in reduced-motion mode');

@@ -2,7 +2,7 @@
 export const cosmicControls = {
   nebulaIntensity: 1.12,
   backgroundBrightness: .82,
-  dustPerBank: 81,
+  dustPerBank: 58,
   dustSpeed: .091,
   lightingIntensity: 1,
   exposure: 1,
@@ -25,11 +25,11 @@ export const cosmicControls = {
   cpuBudgetMs: 7.5,
 } as const;
 
-// Render targets are independent of the main canvas. Avoid lowering its resolution until the cheaper effects are in use.
+// Drop foreground sky sampling and extra film frames before reducing the main canvas scale.
 export const cosmicQuality = [
-  { name: 'low', atmosphere: .30, atmosphereHz: 19, detail: 1, dust: .41, secondary: .56, idleInterval: 31 },
-  { name: 'balanced', atmosphere: .42, atmosphereHz: 26, detail: 2, dust: .71, secondary: .79, idleInterval: 16 },
-  { name: 'high', atmosphere: .50, atmosphereHz: 36, detail: 3, dust: 1, secondary: 1, idleInterval: 14 },
+  { name: 'low', dust: .41, secondary: .56, idleInterval: 31 },
+  { name: 'balanced', dust: .71, secondary: .79, idleInterval: 16 },
+  { name: 'high', dust: 1, secondary: 1, idleInterval: 14 },
 ] as const;
 
 export type CosmicQuality = typeof cosmicQuality[number];

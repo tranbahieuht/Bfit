@@ -4,7 +4,7 @@
 
 .hero-panel {
   --hero-center: clamp(37svh, calc(30svh + 12vw), 40.5svh);
-  --hero-width: min(94vw, clamp(74svh, calc(140svh - 275px), 92svh));
+  --hero-width: min(96vw, clamp(74svh, calc(140svh - 255px), 96svh));
   --hero-gap: clamp(7px, 1.35svh, 16px);
   position: sticky;
   height: 100svh;
@@ -125,32 +125,26 @@ html[data-opening="pending"] {
 html[data-opening="pending"] .hero-plate { opacity: .36; }
 
 .journey-ui[data-chapter="origin"] .visual-world::before {
-  background:
-    radial-gradient(ellipse at 53% 37%, #1d1d1d, transparent 57%),
-    radial-gradient(ellipse at 33% 55%, #141414, transparent 63%),
-    #080808;
+  background: #080a14 url('../../public/cgi/rebirth/nebula.webp') center / cover;
 }
 
-.journey-ui[data-engine="static"][data-chapter="origin"] .visual-world::before {
-  background-image: url('../../public/atmosphere-desktop.webp'), radial-gradient(ellipse at 51% 39%, #242542, #08090b 78%);
-  background-position: center;
-  background-size: cover;
-}
-
-@media (max-aspect-ratio: 3/5) {
-  .journey-ui[data-engine="static"][data-chapter="origin"] .visual-world::before {
-    background-image: url('../../public/atmosphere-mobile.webp'), radial-gradient(ellipse at 51% 39%, #242542, #08090b 78%);
+@media (max-aspect-ratio: 7/9) {
+  .journey-ui[data-chapter="origin"] .visual-world::before {
+    background-image: url('../../public/cgi/rebirth/nebula-portrait.webp');
   }
 }
 
 .journey-ui[data-engine="static"]:is([data-chapter="body"],[data-chapter="mind"],[data-chapter="time"],[data-chapter="bana"]) .visual-world::before {
   background: linear-gradient(0deg,#08090c 2%,#08090c8c 30%,transparent 70%), var(--chapter-atmosphere) center 44% / cover;
 }
-.journey-ui[data-engine="static"][data-chapter="body"] { --chapter-atmosphere: url('../../public/atmosphere-body.webp'); }
-.journey-ui[data-engine="static"][data-chapter="mind"] { --chapter-atmosphere: url('../../public/atmosphere-mind.webp'); }
-.journey-ui[data-engine="static"][data-chapter="time"] { --chapter-atmosphere: url('../../public/atmosphere-time.webp'); }
-.journey-ui[data-engine="static"][data-chapter="bana"] { --chapter-atmosphere: url('../../public/atmosphere-bana.webp'); }
+.journey-ui[data-engine="static"][data-chapter="body"] { --chapter-atmosphere: url('../../public/cgi/rebirth/sky-body.webp'); }
+.journey-ui[data-engine="static"][data-chapter="mind"] { --chapter-atmosphere: url('../../public/cgi/rebirth/sky-mind.webp'); }
+.journey-ui[data-engine="static"][data-chapter="time"] { --chapter-atmosphere: url('../../public/cgi/rebirth/sky-time.webp'); }
+.journey-ui[data-engine="static"][data-chapter="bana"] { --chapter-atmosphere: url('../../public/cgi/rebirth/sky-bana.webp'); }
 
+.journey-ui[data-chapter="origin"] .site-header {
+  background: linear-gradient(#080916da,#08091682 52%,#08091608);
+}
 .journey-ui .nav-inner { width: calc(100% - 2 * clamp(21px,4.25vw,76px)); }
 .journey-ui .wordmark img { width: 25px; height: 23px; filter: grayscale(1); }
 .journey-ui .wordmark span { font-weight: 530; font-size: .875rem; letter-spacing: .3em; }

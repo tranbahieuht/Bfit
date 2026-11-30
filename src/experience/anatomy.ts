@@ -5,7 +5,7 @@ import {
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bezier, foilRibbon, helixPoint, logoPoint, parametric, randomSequence, ribbon, spline, TAU, timelinePoint, v } from './geometry';
 import { bendMaterial, growthMaterial, microSurface } from './kinetic-material';
-import { helixDeformation, spectralCoat, type HelixMotion, type Palette } from './materials';
+import { helixDeformation, spectralCoat, translucent, type HelixMotion, type Palette } from './materials';
 import { spectralUniforms, type Spectrum } from './spectrum';
 import type { Quality } from './sculptures';
 import { ease } from './camera';
@@ -102,12 +102,12 @@ function helixTraces(spectrum: Spectrum, helixMotion: HelixMotion) {
   const lines = new LineSegments(geometry, material);
   return {
     lines,
-    update(progress: number, detail: number, reach: number) {
+    update(progress: number, detail: number, reach: number, light = 1) {
       lines.visible = progress > .076 && progress < .286;
       if (!lines.visible) return;
       geometry.setDrawRange(0, (detail > .68 ? 8 : 4)*rows);
       material.uniforms.limit.value = (reach-.82)/20.54;
-      material.uniforms.reveal.value = ease(.076,.110,progress) * (1-ease(.239,.286,progress));
+      material.uniforms.reveal.value = ease(.076,.110,progress) * (1-ease(.239,.286,progress)) * light;
     },
     dispose() { lines.removeFromParent(); geometry.dispose(); material.dispose(); },
   };
@@ -150,7 +150,7 @@ export function connectivePassages(palette: Palette, quality: Quality, spectrum:
     });
   }
   const neuralReach = { value: 0 };
-  const neuralMetal = palette.fiber.clone();
+  const neuralMetal = translucent(palette.fiber.clone());
   neuralMetal.emissiveIntensity = .13;
   const neural = growingMesh(group, entryBranches, neuralMetal, neuralReach, quality.detail);
 
@@ -171,7 +171,8 @@ export function connectivePassages(palette: Palette, quality: Quality, spectrum:
       width: (t) => .0034 + (.021 + (i % 3) * .007) * Math.sin(Math.PI * t) ** .9 });
   }
   const timeReach = { value: 0 };
-  const timeMetal = spectralCoat(palette.titanium.clone(), spectrum, 'time');
+  const timeMetal = spectralCoat(translucent(palette.fiber.clone()), spectrum, 'time');
+  timeMetal.metalness = .19;
   timeMetal.envMapIntensity = .90;
   const converging = growingMesh(group, timeBranches, timeMetal, timeReach, quality.detail);
   const echoes: BufferGeometry[] = [];
@@ -193,7 +194,7 @@ export function connectivePassages(palette: Palette, quality: Quality, spectrum:
   group.add(traces.lines);
   return {
     group,
-    update(t: number, p: number, detail: number, dnaGrowth?: number) {
+    update(t: number, p: number, detail: number, photos: {body: number; mind: number; time: number}, dnaGrowth?: number) {
       const legacyAperture = dnaGrowth === undefined;
       micro.visible=legacyAperture && p>.029 && p<.114;
       apertureReach.value=1.18*ease(.030,.081,p);
@@ -201,12 +202,14 @@ export function connectivePassages(palette: Palette, quality: Quality, spectrum:
       converging.visible = p > .376 && p < .601;
       neuralReach.value = 1.17 * ease(.208,.323,p);
       timeReach.value = 1.16 * ease(.377,.490,p);
-      traces.update(p, detail, dnaGrowth ?? 22);
+      neuralMetal.opacity = .68 * (1 - .96*photos.mind);
+      timeMetal.opacity = .60 * (1 - .97*photos.time);
+      traces.update(p, detail, dnaGrowth ?? 22, 1-.65*photos.body);
       distantDNA.visible = detail > .60 && p > .089 && p < .258;
       if (distantDNA.visible) {
         echoFinish.color.copy(spectrum.chromaBody.value).lerp(spectrum.chromaLight.value, .16);
         echoFinish.emissive.copy(spectrum.chromaShadow.value);
-        echoFinish.opacity = .23*ease(.089,.127,p)*(1-ease(.208,.258,p));
+        echoFinish.opacity = .19*ease(.089,.127,p)*(1-ease(.208,.258,p)) * (1-.88*photos.body);
         distantDNA.rotation.y = .019 * Math.sin(t * .213);
       }
     },
@@ -229,17 +232,19 @@ function sculptSoma(center: Vector3, size: number, orientation: Vector3[], seed:
     const { x,y,z } = direction;
     const tissue = 1 + .043 * Math.sin(9*x + 5*y + z*3.5 + seed) * Math.cos(7*y - 6*z)
       + .027 * Math.sin(14*z + 7*y) * Math.cos(8*x + z);
-    const radius = size * (tissue + .44 * wells);
-    position.setXYZ(i,center.x + x*radius*1.06,center.y + y*radius*.83,center.z + z*radius*.94);
+    const radius = size * (tissue + .23 * wells);
+    position.setXYZ(i,center.x + x*radius*1.04,center.y + y*radius*.78,center.z + z*radius*.69);
   }
   welded.computeVertexNormals();
   return welded;
 }
 
 function limb(origin: Vector3, axis: Vector3, length: number, roll: number) {
-  const tip = origin.clone().addScaledVector(axis,length).add(v(.16*Math.sin(roll),.20*Math.cos(roll),-.24));
-  return bezier(origin,origin.clone().addScaledVector(axis,length*.34),
-    tip.clone().add(v(.38*Math.sin(roll),.27*Math.cos(roll),.35)),tip);
+  const side = v(-axis.y,axis.x,.21*Math.cos(roll));
+  const curve = .40*Math.sin(roll+.94);
+  const tip = origin.clone().addScaledVector(axis,length).addScaledVector(side,curve*1.2).add(v(0,0,-.24));
+  return bezier(origin,origin.clone().addScaledVector(axis,length*.35).addScaledVector(side,-curve*.61),
+    tip.clone().addScaledVector(axis,-length*.31).addScaledVector(side,curve*.93),tip);
 }
 
 export function neuralEnvironment(palette: Palette, quality: Quality, spectrum: Spectrum) {
@@ -251,19 +256,17 @@ export function neuralEnvironment(palette: Palette, quality: Quality, spectrum: 
   const tangles: BufferGeometry[] = [];
   const routes: { first: Curve<Vector3>; second?: Curve<Vector3>; portion: number; phase: number }[] = [];
   const clock = { value: new Vector4() };
-  const flesh = bendMaterial(microSurface(new MeshPhysicalMaterial({
-    color: 0xa1a1a1, roughness: .40, metalness: .42, envMapIntensity: 1.02, side: DoubleSide,
-    clearcoat: .19, clearcoatRoughness: .42, sheen: .37, sheenRoughness: .64,
-  })), clock,'neural',spectrum);
-  const mantle = bendMaterial(palette.graphite.clone(),clock,'neural',spectrum);
-  mantle.color.setHex(0x3f4145);
-  mantle.envMapIntensity = .94;
-  const strandMaterial = bendMaterial(palette.fiber.clone(),clock,'neural',spectrum);
-  strandMaterial.color.setHex(0x79797e);
+  const flesh = bendMaterial(translucent(microSurface(new MeshPhysicalMaterial({
+    color: 0x918cca, roughness: .32, metalness: .08, envMapIntensity: .68, side: DoubleSide,
+    clearcoat: .39, clearcoatRoughness: .33, sheen: .36, sheenRoughness: .43,
+  }))), clock,'neural',spectrum);
+  const mantle = bendMaterial(translucent(palette.fiber.clone()),clock,'neural',spectrum);
+  mantle.color.setHex(0x7c85ac);
+  mantle.metalness = .03;
+  mantle.envMapIntensity = .63;
+  const strandMaterial = bendMaterial(translucent(palette.fiber.clone()),clock,'neural',spectrum);
+  strandMaterial.color.setHex(0x8883b3);
   strandMaterial.emissiveIntensity = .14;
-  strandMaterial.transparent = true;
-  strandMaterial.depthWrite = false;
-  strandMaterial.forceSinglePass = true;
 
   for (const [i,point] of station.entries()) {
     const base = v(point[0],point[1],point[2]);
@@ -275,9 +278,9 @@ export function neuralEnvironment(palette: Palette, quality: Quality, spectrum: 
     const sculptureDetail = i === 0 || i === 2 ? (quality.detail >= 27 ? 9 : 6) : (quality.detail >= 27 ? 6 : 4);
     bodies.push(sculptSoma(base,size,axes,1.78*i,sculptureDetail));
     for (const [j,direction] of axes.entries()) {
-      const start = base.clone().addScaledVector(direction,size*.82);
+      const start = base.clone().addScaledVector(direction,size*.69);
       const path = limb(start,direction,.92+random()*1.35,i+j*.7);
-      const r = (t: number) => .010 + (.095 + size * .16) * (1-t)**2;
+      const r = (t: number) => .006 + (.064 + size * .14) * (1-t)**2.15;
       roots.push(ribbon(path, 35, 12, r, (t)=>r(t)*(.66 + .14*Math.sin(t*6))));
       for (let k=0;k<3;k++) {
         const portion = .44 + k*.204;
@@ -316,15 +319,17 @@ export function neuralEnvironment(palette: Palette, quality: Quality, spectrum: 
   const object = new Object3D();
   return {
     group,
-    update(t: number, p: number, detail: number) {
+    update(t: number, p: number, detail: number, presence: number) {
       clock.value.set(t,24.8+18.2*ease(.279,.442,p),.95,.062);
       flesh.sheenColor.copy(spectrum.chromaEdge.value);
       mantle.emissive.copy(spectrum.chromaShadow.value);
       mantle.emissiveIntensity = .16*spectrum.chromaMotion.value.z;
       strandMaterial.emissive.copy(spectrum.chromaEdge.value);
-      strandMaterial.opacity = detail * ease(.247,.279,p)*(1-ease(.421,.472,p));
+      flesh.opacity = .82 * presence;
+      mantle.opacity = .76 * presence;
+      strandMaterial.opacity = detail * ease(.247,.279,p)*(1-ease(.421,.472,p))*presence;
       fringe.visible = strandMaterial.opacity > .003;
-      sparks.count = Math.ceil(routes.length * detail);
+      sparks.count = Math.ceil(routes.length * detail * (.3+.7*presence));
       for(let i=0;i<sparks.count;i++){
         const route=routes[i];
         const step=(t*(.118 + .027 * route.phase)+route.phase)%1;
@@ -334,7 +339,7 @@ export function neuralEnvironment(palette: Palette, quality: Quality, spectrum: 
         const phase=object.position.z*.44-t*.57;
         object.position.x+=clock.value.w*.68*Math.sin(phase);
         object.position.y+=clock.value.w*.49*Math.cos(phase*1.37+.8);
-        object.scale.setScalar((route.second ? .038 : .048)*Math.sin(step*Math.PI)**2);
+        object.scale.setScalar((route.second ? .032 : .043)*Math.sin(step*Math.PI)**2 * (.54+.46*presence));
         object.updateMatrix();
         sparks.setMatrixAt(i,object.matrix);
       }

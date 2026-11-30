@@ -3,7 +3,7 @@ import {
   MeshStandardMaterial, Sphere, Vector3,
 } from 'three';
 import { basePath } from '../components/content';
-import { livingHelix, satin, type HelixMotion } from './materials';
+import { livingHelix, satin, translucent, type HelixMotion } from './materials';
 import type { Spectrum } from './spectrum';
 
 export type OpeningQuality = 'studio' | 'compact';
@@ -104,7 +104,7 @@ export async function loadOpeningDNA(quality: OpeningQuality, motion: HelixMotio
   const originals = new Set(meshes.flatMap((mesh) => mesh.material));
   const group = new Group();
   const parts: { mesh: Mesh<BufferGeometry, MeshPhysicalMaterial>; start: number; reach: { value: number } }[] = [];
-  const finishes = new Set<MeshPhysicalMaterial>();
+  const finishes = new Map<MeshPhysicalMaterial, number>();
   const light = { value: .50 };
   const growth = { value: 0 };
   const ligatureGrowth = { value: -5 };
@@ -117,16 +117,15 @@ export async function loadOpeningDNA(quality: OpeningQuality, motion: HelixMotio
     const foil = mesh.material.name === 'Satin ribbons';
     const ligature = mesh.material.name === 'Fine silver ligatures';
     const geometry = stageGeometry(mesh);
-    const material = livingHelix(satin(new MeshPhysicalMaterial({
-      color: mesh.material.color,
-      metalness: mesh.material.metalness,
-      roughness: mesh.material.roughness,
-      clearcoat: foil ? .08 : .06,
+    const material = livingHelix(translucent(satin(new MeshPhysicalMaterial({
+      color: foil ? 0x88b9c2 : veil ? 0x83abb4 : 0x9ca5c9,
+      metalness: foil ? .15 : .073,
+      roughness: foil ? .29 : .32,
+      clearcoat: foil ? .33 : .21,
       clearcoatRoughness: .35,
-      envMapIntensity: foil ? 1.32 : .78,
-      transparent: veil, depthWrite: !veil, opacity: veil ? .46 : 1, forceSinglePass: veil,
-    })), motion, foil ? .52 : .34, spectrum, light, ligature ? ligatureGrowth : growth, !!geometry.getAttribute('_dna_center'));
-    finishes.add(material);
+      envMapIntensity: foil ? .91 : .56,
+    }))), motion, foil ? .62 : .44, spectrum, light, ligature ? ligatureGrowth : growth, !!geometry.getAttribute('_dna_center'));
+    finishes.set(material, veil ? .52 : foil ? .87 : .74);
     for (const slab of depthSlabs(geometry)) {
       const part = new Mesh(slab, material);
       parts.push({ mesh: part, start: -(slab.boundingBox?.max.z ?? 0), reach: ligature ? ligatureGrowth : growth });
@@ -136,12 +135,13 @@ export async function loadOpeningDNA(quality: OpeningQuality, motion: HelixMotio
   originals.forEach((material) => material.dispose());
   return {
     group, light, growth, ligatureGrowth,
-    updateVisibility() {
+    updateVisibility(presence: number) {
       for (const { mesh, start, reach } of parts) mesh.visible = reach.value + .07 >= start;
+      for (const [material, weight] of finishes) material.opacity = weight * presence;
     },
     dispose() {
       for (const { mesh } of parts) mesh.geometry.dispose();
-      finishes.forEach((material) => material.dispose());
+      for (const material of finishes.keys()) material.dispose();
     },
   };
 }

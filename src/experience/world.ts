@@ -15,6 +15,7 @@ import { openingLook, prepareFoil } from './opening-look';
 import { followScroll, openingPose } from './opening-motion';
 import { connectiveFibers, dna, logo, recollection, type Quality } from './sculptures';
 import { createSpectrum } from './spectrum';
+import { rebirthFilm } from './rebirth-film';
 
 // Scroll, key, edge, fill, environment angle, fog, exposure.
 const studio = [
@@ -132,11 +133,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
   const passages = deferredShot(world, () => connectivePassages(palette, quality, colors, helixMotion));
   const nerves = deferredShot(world, () => neuralEnvironment(palette, quality, colors));
   const loop = deferredShot(world, () => timeArchitecture(palette, quality, colors));
-  const core = deferredShot(world, () => {
-    const sculpture = banaSculpture(palette, quality, colors);
-    sculpture.resize(renderer.getPixelRatio());
-    return sculpture;
-  });
+  const core = deferredShot(world, () => banaSculpture(palette, quality, colors));
   const living = deferredShot(world, () => livingLoop(palette, quality));
   const recedingMetal = palette.graphite.clone();
   recedingMetal.transparent = true;
@@ -151,8 +148,9 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     const memory = recollection(palette, quality);
     return { group: new Group().add(...memory), memory };
   });
-  const backlight = atmosphere(renderer, colors);
-  world.add(backlight.group, studioField.group, source.group);
+  const backlight = atmosphere(colors, invalidate);
+  const film = rebirthFilm(renderer, invalidate);
+  world.add(backlight.group, film.mesh, studioField.group, source.group);
   const preparation = [
     [rails, .006, .040], [passages, .013, .052], [nerves, .111, .222],
     [loop, .253, .366], [core, .365, .522], [fibers, .426, .539], [living, .641, .790],
@@ -190,6 +188,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
   let previousCycles: boolean | undefined;
   let previousLogo: boolean | undefined;
   let previousDna: boolean | undefined;
+  let previousFilm = '';
 
   void loadOpeningLogo(delivery).then((geometry) => {
     if (disposed) geometry.forEach((band) => band.dispose());
@@ -299,20 +298,28 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     const cameraSway = Math.sin(t * .137 + .19 * Math.sin(t * .29)) * (.34 - .19 * entrance);
     placeCamera(camera, p, px * (.66 - .14 * entrance) + cameraSway,
       py * (1 - .22 * entrance) + .045 * entrance * Math.sin(t * .22), narrow, !!biological, viewportHeight);
+    const photos = film.update(seconds,p,camera.aspect,px,py,governor.mode,cosmicControls.motionIntensity);
+    if (photos.current !== previousFilm) canvas.dataset.rebirthShot = previousFilm = photos.current;
+    const bodyPresence = (1-ease(.05,.50,photos.body))*(1-.86*ease(.213,.257,p))*(1-.94*photos.mind);
+    const mindPresence = (1-ease(.08,.87,photos.mind))*(1-.90*photos.time);
+    const timePresence = (1-ease(.07,.83,photos.time))*(1-.90*photos.bana);
+    const corePresence = 1-ease(.06,.78,photos.bana);
     source.group.visible = p < .087;
-    const helix = rails.select(!biological && p >= .036 && p < .349);
+    const helix = rails.select(!biological && p >= .036 && p < .349 && bodyPresence > .035);
     if (helix) helix.groove.visible = p > .071 && p < .276 && governor.mode.secondary > .60;
+    palette.lamella.opacity = .82*bodyPresence;
+    palette.membrane.opacity = .72*bodyPresence;
     if (biological) {
-      biological.group.visible = p >= .041 && p < .349;
+      biological.group.visible = p >= .041 && p < .349 && bodyPresence > .030;
       biological.light.value = .51 + .40 * ease(.054, .106, p);
       biological.growth.value = .14 + 2.36 * ease(.039, .061, p)
         + 8.6 * ease(.055, .090, p) + 11 * ease(.082, .126, p);
       biological.ligatureGrowth.value = biological.growth.value - 4.9 * (1 - ease(.079, .105, p));
-      biological.updateVisibility();
+      if (biological.group.visible) biological.updateVisibility(bodyPresence);
     }
-    const neuralScene = nerves.select(p > .222 && p < .551);
-    const timeScene = loop.select(p > .366 && p < .656);
-    const bana = core.select(p > .522 && p < .797);
+    const neuralScene = nerves.select(p > .222 && p < .551 && mindPresence > .026);
+    const timeScene = loop.select(p > .366 && p < .656 && timePresence > .025);
+    const bana = core.select(p > .522 && p < .797 && corePresence > .020);
     const filaments = fibers.select(p > .539 && p < .899)?.group;
     const closing = arrival.select(p > .867)?.closing;
     const recall = recollect.select(p > .850 && p < .907);
@@ -374,18 +381,16 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     }
     if (source.detail.visible) source.illuminate(travel, t);
 
-    passages.select(p > .029 && p < .601)?.update(t, p, governor.mode.secondary, biological?.growth.value);
-    neuralScene?.update(t, p, governor.mode.secondary);
-    timeScene?.update(t, p, governor.mode.secondary);
-    if (bana) {
-      bana.resize(renderer.getPixelRatio());
-      bana.update(t, p, px, py, governor.mode.secondary);
-    }
+    passages.select(p > .029 && p < .601)?.update(t,p,governor.mode.secondary,photos,biological?.growth.value);
+    neuralScene?.update(t,p,governor.mode.secondary,mindPresence);
+    timeScene?.update(t,p,governor.mode.secondary,timePresence);
+    bana?.update(t,p,px,py,governor.mode.secondary,corePresence);
     living.select(p > .790 && p < .876)?.update(t, p, narrow);
     const fiberDepth = ease(.853, .895, p);
     const fiberSpread = 1 - .92 * fiberDepth;
     const clearLoop = ease(.797, .836, p) * (1 - ease(.850, .880, p));
-    recedingMetal.opacity = (.09 + .48 * ease(.687, .756, p)) * (1 - ease(.858, .891, p)) * (1 - .68 * clearLoop);
+    recedingMetal.opacity = (.08 + .34 * ease(.687, .756, p)) * (1 - ease(.858, .891, p))
+      * (1 - .68 * clearLoop) * (1-.92*photos.bana);
     if (filaments) {
       filaments.scale.set(fiberSpread, fiberSpread, 1);
       filaments.position.set(1.36 * (1 - fiberSpread), -.02 * (1 - fiberSpread), -22 * fiberDepth);
@@ -405,7 +410,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
         recall.memory[i].rotation.set(join * (2.8 - .4 * i), join * (1.7 + .33 * i), join * .8);
       }
     }
-    backlight.update(seconds, p, px, py, studioLight, camera, governor.mode, spectrum.density);
+    backlight.update(seconds, p, px, py, studioLight, camera, spectrum.density);
     renderer.render(world, camera);
     prepareNextShot(p);
     lastPaint = ms;
@@ -504,6 +509,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
       studioField.dispose();
       core.dispose();
       backlight.dispose();
+      film.dispose();
       world.traverse((object) => {
         if (object instanceof InstancedMesh) object.dispose();
         if (object instanceof Mesh || object instanceof Points) object.geometry.dispose();
