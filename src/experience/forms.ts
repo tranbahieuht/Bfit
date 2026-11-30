@@ -36,7 +36,8 @@ export function timeArchitecture(palette: Palette, quality: Quality, spectrum: S
   const curve = parametric(timelinePoint);
   const width = (t: number) => .36 + .45*Math.sin(TAU*t + .20)**2 + .06*Math.sin(TAU*t*2);
   const shape=moebiusRibbon(curve,quality.detail*11,quality.sides+19,width);
-  group.add(new Mesh(shape,band));
+  const surface = new Mesh(shape,band);
+  group.add(surface);
 
   const etched: BufferGeometry[]=[];
   const frame=curve.computeFrenetFrames(240,true);
@@ -59,7 +60,7 @@ export function timeArchitecture(palette: Palette, quality: Quality, spectrum: S
     const t=.476+i*.017;
     const start=timelinePoint(t);
     const q=i*.82;
-    const tip=sepalPoint((.12+i*.171)%1, .05+i*.11, i%3).add(v(1.12,.08,-58.6));
+    const tip=banaExit((.12+i*.171)%1,new Vector3()).add(v(1.12,.08,-58.6));
     const path=spline(start,v(.06+Math.cos(q)*.82,.38+Math.sin(q)*.56,-49.62),
       v(1.88 + Math.cos(q)*.48,.07+Math.sin(q)*.71,-53.7),tip);
     dust.push(ribbon(path,54,8,(t)=>.005 + .018*Math.sin(Math.PI*t)**1.65,.008,.4));
@@ -69,21 +70,26 @@ export function timeArchitecture(palette: Palette, quality: Quality, spectrum: S
   combine(exits,dust,exitMetal);
   return {
     group,
-    update(t:number,p:number,detail:number,presence:number) {
+    update(t:number,p:number,detail:number,renderPrimary:boolean) {
       wave.value.set(t,43.8+2.9*ease(.438,.571,p),1.24,.080);
-      band.opacity = .76*presence;
-      edge.opacity = .82*presence;
+      surface.visible = renderPrimary;
+      band.opacity = .76;
+      edge.opacity = .82;
       edge.emissive.copy(spectrum.chromaEdge.value);
-      finish.visible=p>.432 && p<.575 && detail > .6 && presence > .05;
-      exitMetal.opacity=(1-ease(.558,.617,p)) * (.12+.58*presence);
+      finish.visible=renderPrimary && p>.432 && p<.575 && detail > .6;
+      exitMetal.opacity=(1-ease(.558,.617,p))*.64;
       exits.visible=exitMetal.opacity>.002;
     },
     dispose(){band.dispose();edge.dispose();exitMetal.dispose();},
   };
 }
 
+export function banaExit(turn:number,point:Vector3) {
+  return point.set(.19+.56*Math.sin(turn*Math.PI),-1.32+1.48*turn,.26*Math.sin(turn*Math.PI*1.3));
+}
+
 function sepalPoint(t: number, u: number, order: number) {
-  // Matches the open contours of the photographed shell in tools/cgi/rebirth.py.
+  // Keeps the open contours of the BANA shell visible during progressive loading.
   const sine = Math.sin(Math.PI*t);
   const taper = sine**.79;
   const angle = -.67 + (4.23-.28*order)*u + .61*(t-.45) + .46*order + .15*sine;

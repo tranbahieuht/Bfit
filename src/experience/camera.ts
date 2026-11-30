@@ -93,8 +93,8 @@ export function heroFraming(aspect: number) {
 export function openingFrame(aspect: number, height: number) {
   // The still and the title in opening.css share this frame.
   return {
-    center: Math.min(.405, Math.max(.37, .30 + .12 * aspect)),
-    width: Math.min(.96 * aspect, Math.min(.96, Math.max(.74, 1.4 - 255 / height))),
+    center: Math.min(.401, Math.max(.37, .30 + .12 * aspect)),
+    width: Math.min(.96 * aspect, Math.min(.972, Math.max(.74, 1.4 - 255 / height))),
   };
 }
 
@@ -128,9 +128,9 @@ export function placeCamera(
   const framing = Math.max(atOrigin, atReturn);
   camera.position.x += driftX * framing * .095;
   camera.position.y += driftY * framing * .062;
-  camera.position.z += (narrow ? .86 : 1.33) * timeReveal + .36*mindReveal;
+  camera.position.z += (narrow ? .92 : 2.05) * timeReveal + (narrow ? .92 : .72)*mindReveal;
   camera.position.y += .23*timeReveal + .09*mindReveal;
-  target.x += .19*timeReveal - (narrow ? .16 : .35)*mindReveal;
+  target.x += (narrow ? -.10 : .03)*timeReveal + (narrow ? -.86 : .32)*mindReveal;
   target.y += .17*timeReveal;
 
   const breathingRoom = sculpture ? ease(.071, .101, progress) * (1 - ease(.238, .278, progress)) : 0;
@@ -165,10 +165,10 @@ export function placeCamera(
     const followCoil = ease(.116, .148, progress) * (1 - ease(.282, .313, progress));
     camera.position.x += portraitX;
     camera.position.y += portraitY + interiorShift * followCoil;
-    camera.position.z += atOrigin * portraitFrame.extra + atReturn * 4.63 + 2.85 * timePortrait;
-    target.x += portraitX + .49 * timePortrait;
+    camera.position.z += atOrigin * portraitFrame.extra + atReturn * 4.63 + 5.95 * timePortrait + 1.34 * corePortrait;
+    target.x += portraitX + .52 * timePortrait;
     target.x -= .12 * corePortrait;
-    target.y += portraitY - .90 * liftCore - .55 * timePortrait;
+    target.y += portraitY - .90 * liftCore - .67 * timePortrait - .15*mindReveal;
     if (!sculpture) target.x -= .35 * ease(.081,.101,progress) * (1 - ease(.123,.154,progress));
   }
   camera.position.z += (narrow ? 4.1 : .37) * loopPortrait;

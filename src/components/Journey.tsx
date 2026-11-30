@@ -33,6 +33,7 @@ export function Journey() {
     const magnetTarget = { x: 0, y: 0, light: 0 };
     let positions: number[] = [];
     let frame = 0;
+    let dirty = true;
     let index = -1;
     let disposed = false;
     let configuration = 0;
@@ -77,6 +78,8 @@ export function Journey() {
 
     function update() {
       frame = 0;
+      if (!dirty) return;
+      dirty = false;
       const y = window.scrollY;
       let chapter = positions.length - 2;
       while (chapter > 0 && y < positions[chapter] - 1) chapter--;
@@ -111,11 +114,12 @@ export function Journey() {
       hud!.style.setProperty('--shade-phone', (mobileShade * (1 - .42 * subject - .68 * silhouette)).toFixed(3));
       hud!.style.setProperty('--shade-bana', (ramp(p, .578, .624) * (1 - ramp(p, .709, .761)) * (1 - .53 * subject)).toFixed(3));
       hud!.style.setProperty('--body-shade', (ramp(p, .082, .101) * (1 - ramp(p, .24, .281))).toFixed(3));
-      paint?.();
     }
 
     function schedule() {
-      if (!frame) frame = requestAnimationFrame(update);
+      dirty = true;
+      if (paint) paint();
+      else if (!frame) frame = requestAnimationFrame(update);
     }
 
     function measure() {
@@ -139,6 +143,7 @@ export function Journey() {
         const { createWorld } = await import('../experience/world');
         if (disposed || attempt !== configuration) return;
         const world = createWorld(surface!, scroll, {
+          syncScroll: update,
           ready(progress) {
             const play = progress < .005 && root.dataset.opening === 'pending';
             if (play) {
@@ -154,10 +159,13 @@ export function Journey() {
             clearOpening();
             cta?.removeAttribute('style');
             setEngine('static');
+            schedule();
           },
           opening: renderOpening,
         });
         stop = world.dispose;
+        cancelAnimationFrame(frame);
+        frame = 0;
         paint = world.invalidate;
         schedule();
       } catch {

@@ -194,7 +194,7 @@ export function connectivePassages(palette: Palette, quality: Quality, spectrum:
   group.add(traces.lines);
   return {
     group,
-    update(t: number, p: number, detail: number, photos: {body: number; mind: number; time: number}, dnaGrowth?: number) {
+    update(t: number, p: number, detail: number, dnaGrowth?: number) {
       const legacyAperture = dnaGrowth === undefined;
       micro.visible=legacyAperture && p>.029 && p<.114;
       apertureReach.value=1.18*ease(.030,.081,p);
@@ -202,14 +202,14 @@ export function connectivePassages(palette: Palette, quality: Quality, spectrum:
       converging.visible = p > .376 && p < .601;
       neuralReach.value = 1.17 * ease(.208,.323,p);
       timeReach.value = 1.16 * ease(.377,.490,p);
-      neuralMetal.opacity = .68 * (1 - .96*photos.mind);
-      timeMetal.opacity = .60 * (1 - .97*photos.time);
-      traces.update(p, detail, dnaGrowth ?? 22, 1-.65*photos.body);
+      neuralMetal.opacity = .63 * (1-.72*ease(.303,.381,p));
+      timeMetal.opacity = .58 * (1-.71*ease(.451,.550,p));
+      traces.update(p,detail,dnaGrowth ?? 22);
       distantDNA.visible = detail > .60 && p > .089 && p < .258;
       if (distantDNA.visible) {
         echoFinish.color.copy(spectrum.chromaBody.value).lerp(spectrum.chromaLight.value, .16);
         echoFinish.emissive.copy(spectrum.chromaShadow.value);
-        echoFinish.opacity = .19*ease(.089,.127,p)*(1-ease(.208,.258,p)) * (1-.88*photos.body);
+        echoFinish.opacity = .15*ease(.089,.127,p)*(1-ease(.208,.258,p));
         distantDNA.rotation.y = .019 * Math.sin(t * .213);
       }
     },

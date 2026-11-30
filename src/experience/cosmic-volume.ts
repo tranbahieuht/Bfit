@@ -1,9 +1,9 @@
 import {
-  Mesh, PlaneGeometry, ShaderMaterial, SRGBColorSpace, Texture, TextureLoader, Vector2,
+  Mesh, PlaneGeometry, ShaderMaterial, SRGBColorSpace, Texture, TextureLoader, Vector2, Vector3,
   type PerspectiveCamera,
 } from 'three';
-import portraitSky from '../../public/cgi/rebirth/nebula-portrait.webp';
-import wideSky from '../../public/cgi/rebirth/nebula.webp';
+import portraitSky from '../../public/cgi/universe/nebula-portrait.webp';
+import wideSky from '../../public/cgi/universe/nebula.webp';
 import { ease } from './camera';
 import { cosmicControls, type CosmicQuality } from './cosmic-controls';
 import { spectralUniforms, type Spectrum } from './spectrum';
@@ -24,8 +24,8 @@ export function cosmicVolume(spectrum: Spectrum, invalidate: () => void) {
   let active: Texture | undefined;
   let disposed = false;
   let firstVisible = -1;
-  let allowForeground = true;
   const loader = new TextureLoader();
+  const direction = new Vector3();
   const geometry = new PlaneGeometry(2,2);
   const material = new ShaderMaterial({
     transparent: true, depthWrite: false, toneMapped: false,
@@ -33,7 +33,7 @@ export function cosmicVolume(spectrum: Spectrum, invalidate: () => void) {
       ...spectrum, sky: { value: null as Texture | null }, aperture: { value: new Vector2(1,1) },
       travel: { value: new Vector2() }, gaze: { value: new Vector2() },
       intensity: { value: cosmicControls.backgroundBrightness }, time: { value: 0 }, turn: { value: 0 },
-      grade: { value: 0 }, platinum: { value: 0 }, opacity: { value: 0 }, foreground: { value: 1 },
+      grade: { value: 0 }, platinum: { value: 0 }, opacity: { value: 0 },
     },
     vertexShader: /* glsl */`
       varying vec2 frame;
@@ -45,7 +45,7 @@ export function cosmicVolume(spectrum: Spectrum, invalidate: () => void) {
       varying vec2 frame;
       uniform sampler2D sky;
       uniform vec2 aperture, travel, gaze;
-      uniform float intensity, time, turn, grade, platinum, opacity, foreground;
+      uniform float intensity, time, turn, grade, platinum, opacity;
       ${spectralUniforms}
       mat2 rotate(float angle) {
         float s = sin(angle), c = cos(angle);
@@ -54,16 +54,8 @@ export function cosmicVolume(spectrum: Spectrum, invalidate: () => void) {
       void main() {
         vec2 field = frame - .5;
         vec2 view = rotate(turn) * (field * aperture);
-        vec2 buoyancy = vec2(.004*sin(time*.111), .006*cos(time*.089));
-        vec3 farLight = texture2D(sky, .5 + view*.88 + travel*.57 + gaze*.014 + buoyancy).rgb;
-        if (foreground > .012) {
-          vec2 bank = .5 + view*.77 + travel + gaze*.033 - buoyancy*1.45;
-          bank.y -= .025*sin(field.x*2.9+time*.091);
-          vec3 nearLight = texture2D(sky, bank).rgb;
-          float edge = smoothstep(.28,.62,abs(field.x)+max(0.,.13-field.y));
-          float fog = (.14 + .26*edge) * foreground;
-          farLight = mix(farLight, nearLight, fog);
-        }
+        vec2 buoyancy = vec2(.003*sin(time*.087), .004*cos(time*.071));
+        vec3 farLight = texture2D(sky,.5+view*.82+travel+gaze*.006+buoyancy).rgb;
         float value = dot(farLight, vec3(.2126,.7152,.0722));
         vec3 scattered = mix(chromaBody,chromaEdge,smoothstep(.018,.14,value+field.x*.05));
         vec3 pearl = value * mix(vec3(.53,.70,1.05), scattered * 3.10, .73);
@@ -96,8 +88,7 @@ export function cosmicVolume(spectrum: Spectrum, invalidate: () => void) {
     resize(width: number, height: number, ratio: number, mode: CosmicQuality) {
       selected = width/height < .78 ? 'portrait' : 'wide';
       request(selected);
-      allowForeground = mode.name !== 'low';
-      return `photographic ${Math.round(width*ratio)}x${Math.round(height*ratio)}`;
+      return `spatial-${mode.name} ${Math.round(width*ratio)}x${Math.round(height*ratio)}`;
     },
     update(t: number, progress: number, x: number, y: number, camera: PerspectiveCamera, density: number) {
       const picture = pictures[selected] ?? active;
@@ -116,15 +107,14 @@ export function cosmicVolume(spectrum: Spectrum, invalidate: () => void) {
       const a = stages[i], b = stages[i+1];
       const w = ease(a[0],b[0],progress);
       const channel = (j: 1 | 2 | 3 | 4) => a[j]+(b[j]-a[j])*w;
-      material.uniforms.travel.value.set(channel(1)-.014*camera.position.x, channel(2)-.021*camera.position.y);
+      camera.getWorldDirection(direction);
+      material.uniforms.travel.value.set(channel(1)*.61-.116*direction.x, channel(2)*.62-.109*direction.y);
       material.uniforms.gaze.value.set(x,-y);
       material.uniforms.time.value = t * cosmicControls.motionIntensity;
       material.uniforms.turn.value = channel(3);
       material.uniforms.grade.value = Math.min(.82, channel(4) * density * cosmicControls.nebulaIntensity);
       material.uniforms.platinum.value = .64 * ease(.859,.929,progress);
       material.uniforms.opacity.value = ease(0,.31,t-firstVisible) * (1-.77*ease(.932,.999,progress));
-      material.uniforms.foreground.value = allowForeground
-        ? Math.max(ease(.005,.058,progress), .79*ease(.035,.28,Math.max(Math.abs(x),Math.abs(y)))) : 0;
     },
     dispose() {
       disposed = true;

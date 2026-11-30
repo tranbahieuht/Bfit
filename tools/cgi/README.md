@@ -1,6 +1,28 @@
 # BFit · CGI stills
 
-## Project Rebirth
+## Project Rebirth 2.0
+
+`living_universe.py` stages five Cycles keyframes and exports the editable anatomy as world-space meshes. The Blender and Three.js cameras share a basis and scale. Body includes the `_DNA_CENTER` attribute for aperture growth. Mind, Time, and BANA export the exact paths used by their running light signals.
+
+```powershell
+node tools/cgi/export-monogram.cjs review/cgi/monogram.json
+node tools/cgi/export-opening.cjs review/rebirth-2/camera.json
+python -B tools/cgi/living_universe.py --camera review/rebirth-2/camera.json --monogram review/cgi/monogram.json --out review/rebirth-2/renders --width 1152 --samples 48 --save-scenes
+python -B tools/cgi/living_universe.py --camera review/rebirth-2/camera.json --monogram review/cgi/monogram.json --out review/rebirth-2/delivery --delivery
+$ratios = @{ body = .70; mind = .39; time = .88; bana = .60 }
+foreach ($subject in 'body', 'mind', 'time', 'bana') {
+    $ratio = $ratios[$subject].ToString([Globalization.CultureInfo]::InvariantCulture)
+    $delivery = 'review/rebirth-2/delivery'
+    npx --yes --package=@gltf-transform/cli@4.5.1 gltf-transform simplify "$delivery/$subject.glb" "$delivery/$subject-reduced.glb" --ratio $ratio --error 0.008
+    npx --yes --package=@gltf-transform/cli@4.5.1 gltf-transform meshopt "$delivery/$subject-reduced.glb" "public/cgi/universe/$subject.glb" --quantize-position 16 --quantize-normal 12
+    if ($subject -ne 'body') { Copy-Item -LiteralPath "$delivery/$subject-tracks.json" -Destination public/cgi/universe/ }
+}
+python -B tools/cgi/pack_rebirth.py --source review/rebirth-2/source/nebula.png --renders review/rebirth-2/renders --review review/rebirth-2/keyframes --public public/cgi/universe
+```
+
+Use Blender 5.3 with Cycles and Pillow and NumPy for packing. The ImageGen source and prompt are retained in `review/rebirth-2/source/`. The sky is sampled as the distant layer in the live renderer. The other WebPs are the fallback skies and chapter stills. The inner atmospheres and subjects are rendered within the persistent Three.js world.
+
+## Project Rebirth (archived)
 
 `rebirth.py` stages five new Cycles shots with the approved monogram, translucent DNA, layered somas and dendrites, an iridescent infinity ribbon, and BANA's three open membranes. The PNGs have alpha for the browser compositor. Save editable Blender scenes separately from the web delivery. The six additional BANA frames use the same lighting and geometry with authored camera positions and optical signals.
 
@@ -11,7 +33,7 @@ python -B tools/cgi/rebirth.py --monogram review/cgi/monogram.json --out review/
 python -B tools/cgi/pack_rebirth.py --source review/rebirth/source/nebula.png --renders review/rebirth/renders --review review/rebirth/keyframes --public public/cgi/rebirth
 ```
 
-Use Blender 5.3 or its Python module for Cycles and install Pillow and NumPy for packing. The nebula source was created with built-in imagegen. The retained prompt and source are under `review/rebirth/source/`. The staged grades are visible in `review/rebirth/keyframes/`. The WebP deployment includes separate wide and portrait sky crops, reduced-motion skies, and the interior subject frames used in [rebirth-film.ts](../../src/experience/rebirth-film.ts). The live logo uses its original projected Cycles lighting and geometry within the new sky.
+The first Project Rebirth staged grades under `review/rebirth/keyframes/` and used a scrolled composition of interior WebP frames. Its renderer is available in the `ba63bbd` baseline.
 
 The scene builders produce five Cycles plates and a macro view of the monogram. Each scene has its own camera, studio lighting, and materials.
 

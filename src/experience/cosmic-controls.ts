@@ -15,8 +15,8 @@ export const cosmicControls = {
   motionIntensity: 1,
   geometryDetail: 1,
   chapterTransitionWidth: 1,
-  cameraDamping: .029,
-  scrollSensitivity: .0021, // Maximum normalized lag during continuous scrolling.
+  cameraDamping: .054,
+  scrollSpeedLimit: 2.75, // Normalized progress per second, including rapid jumps.
   qualityWindow: 52,
   downgradeCooldownMs: 2800,
   recoveryCooldownMs: 7200,
@@ -25,11 +25,11 @@ export const cosmicControls = {
   cpuBudgetMs: 7.5,
 } as const;
 
-// Drop foreground sky sampling and extra film frames before reducing the main canvas scale.
+// Reduce atmospheric layers, particle counts and idle work before changing canvas resolution.
 export const cosmicQuality = [
-  { name: 'low', dust: .41, secondary: .56, idleInterval: 31 },
-  { name: 'balanced', dust: .71, secondary: .79, idleInterval: 16 },
-  { name: 'high', dust: 1, secondary: 1, idleInterval: 14 },
+  { name: 'low', dust: .41, secondary: .56, idleInterval: 50 },
+  { name: 'balanced', dust: .71, secondary: .79, idleInterval: 33.33 },
+  { name: 'high', dust: 1, secondary: 1, idleInterval: 33.33 },
 ] as const;
 
 export type CosmicQuality = typeof cosmicQuality[number];

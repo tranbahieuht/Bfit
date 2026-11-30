@@ -38,7 +38,7 @@ export default function Home() {
                   <div className="prose">{copy.map((line) => <p key={line}>{line}</p>)}</div>
                   <ul className="keywords" aria-label={`Các khía cạnh của ${label.toLowerCase()}`}>{keywords.map((word) => <li key={word}>{word}</li>)}</ul>
                 </div>
-                <img className="body-still" src={image('cgi/rebirth/body.webp')} alt="" loading="lazy" decoding="async" />
+                <img className="body-still" src={image('cgi/universe/body.webp')} alt="" loading="lazy" decoding="async" />
               </div> : <div className="container chapter-layout">
                 <div className="editorial">
                   <p className="kicker"><span className="signal" />{label}</p>
@@ -47,14 +47,14 @@ export default function Home() {
                   <div className="prose">{copy.map((line) => <p key={line}>{line}</p>)}</div>
                   <ul className="keywords" aria-label={`Các khía cạnh của ${label.toLowerCase()}`}>{keywords.map((word) => <li key={word}>{word}</li>)}</ul>
                 </div>
-                <div className="chapter-art" aria-hidden="true"><img src={image(`cgi/rebirth/${id}.webp`)} alt="" loading="lazy" decoding="async" /></div>
+                <div className="chapter-art" aria-hidden="true"><img src={image(`cgi/universe/${id}.webp`)} alt="" loading="lazy" decoding="async" /></div>
               </div>}
             </div>
           </section>
         ))}
         <section id="bana" className="chapter bana" aria-labelledby="bana-title">
           <div className="chapter-panel">
-            <img className="bana-still" src={image('cgi/rebirth/bana.webp')} alt="" loading="lazy" decoding="async" />
+            <img className="bana-still" src={image('cgi/universe/bana.webp')} alt="" loading="lazy" decoding="async" />
             <div className="container bana-layout">
               <div className="editorial">
                 <p className="kicker"><span className="signal" /> Trí tuệ cá nhân</p>

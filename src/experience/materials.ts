@@ -3,7 +3,7 @@ import {
   LinearSRGBColorSpace, MeshPhysicalMaterial, RGBAFormat, DoubleSide, ShaderMaterial, Vector2, Vector3,
 } from 'three';
 import { cosmicControls } from './cosmic-controls';
-import { spectralUniforms, thinFilm, type Spectrum } from './spectrum';
+import { spectralUniforms, type Spectrum } from './spectrum';
 
 export function lightStudio() {
   const width = 256;
@@ -98,49 +98,10 @@ export const helixDeformation = /* glsl */`
   }
 `;
 
-export function spectralCoat(material: MeshPhysicalMaterial, spectrum: Spectrum, family: 'time' | 'core' | 'glass' | 'silver') {
-  const base = material.onBeforeCompile;
-  const cache = material.customProgramCacheKey();
-  const local = family === 'core' || family === 'glass';
-  const gain = { time: 1.06, core: .91, glass: .61, silver: .49 }[family];
-  material.customProgramCacheKey = () => `${cache}:spectral-${family}`;
-  material.onBeforeCompile = (shader, renderer) => {
-    base(shader, renderer);
-    Object.assign(shader.uniforms, spectrum);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 coatingPoint;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ncoatingPoint = position;');
-    const declarations = shader.fragmentShader.includes('uniform vec3 chromaFloor') ? '' : spectralUniforms;
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-        varying vec3 coatingPoint;
-        ${declarations}${thinFilm}`)
-      .replace('#include <opaque_fragment>', `
-        float filmFacing = abs(dot(normal, normalize(vViewPosition)));
-        vec3 filmPoint = coatingPoint * ${local ? 'vec3(2.35, 1.72, 2.21)' : 'vec3(.96, 1.57, .79)'};
-        float filmCurrent = filmPoint.x + filmPoint.z - chromaMotion.x * .32;
-        float filmThickness = 316.0 + 71.0 * sin(filmPoint.y + .48 * sin(filmCurrent));
-        float filmCrest = .5 + .5*sin(filmCurrent + .55*sin(filmPoint.y*1.28));
-        float filmRim = 1.0 - smoothstep(.13,.90,filmFacing);
-        vec3 filmColor = spectralFilm(filmFacing, filmThickness, filmCurrent * .41, chromaBody, chromaEdge, chromaLight);
-        float reflectionPlane = .5 + .5*sin(filmPoint.x*.83 - filmPoint.y*.93 + .86*sin(filmPoint.z));
-        float studioBand = smoothstep(.21, .83, reflectionPlane);
-        float filmMask = (.31 + .69 * filmRim) * (.29 + .71 * filmCrest * filmCrest) * chromaMotion.y;
-        float silverLight = dot(outgoingLight, vec3(.2126,.7152,.0722));
-        vec3 colorBand = mix(mix(chromaShadow,chromaBody,reflectionPlane), chromaEdge, studioBand*.72);
-        vec3 studioTint = mix(colorBand, filmColor, filmRim*.59);
-        float filmLuma = max(.07, dot(studioTint,vec3(.2126,.7152,.0722)));
-        float faceReflection = studioBand * smoothstep(.04,.24,silverLight) * ${local ? '.71' : '.64'} * chromaMotion.y;
-        float spread = min(.78, (faceReflection + filmMask) * ${(gain*cosmicControls.reflection).toFixed(4)});
-        outgoingLight = mix(outgoingLight, studioTint * (silverLight / filmLuma), spread);
-        outgoingLight += filmColor * filmMask * (.24 + .31 * min(1.35,silverLight));
-        ${family === 'glass' ? `
-          float ray = filmCurrent + filmPoint.y - (1.0-filmFacing) * chromaMotion.w;
-          float caustic = pow(.5+.5*cos(ray*2.1 + .7*sin(ray)), 8.0);
-          outgoingLight += mix(chromaBody,chromaLight,caustic*.44) * (.027 + .19*caustic*filmRim) * chromaMotion.y;
-        ` : ''}
-        #include <opaque_fragment>`);
-  };
+export function spectralCoat(material: MeshPhysicalMaterial, _spectrum: Spectrum, family: 'time' | 'core' | 'glass' | 'silver') {
+  material.iridescence = (family === 'time' ? .39 : family === 'silver' ? .14 : .23) * cosmicControls.iridescence;
+  material.iridescenceIOR = 1.36;
+  material.iridescenceThicknessRange = family === 'time' ? [260,385] : [180,315];
   return material;
 }
 
@@ -151,55 +112,11 @@ function sculptureFinish(material: MeshPhysicalMaterial, light: LogoLight) {
     applySatin(shader, renderer);
     shader.uniforms.foilLight = light;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 foilCoordinates;\nvarying vec4 foilSurface;\nuniform vec2 foilLight;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 foilCoordinates;\nuniform vec2 foilLight;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        foilSurface = foilCoordinates;
         float seal = sin(foilCoordinates.x * 3.14159265) * sin(foilCoordinates.y * 3.14159265);
-        float rest = 1.0 - smoothstep(.06,.37,foilLight.x);
-        float breath = .67 * sin(foilLight.y * .83 + foilCoordinates.x * 5.3)
-          + .33 * sin(foilLight.y * 1.27 - foilCoordinates.x * 8.1);
-        transformed.z += seal * rest * breath * .011;`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-        varying vec4 foilSurface;
-        uniform vec2 foilLight;
-        float satinFalloff(float x, float center, float width) {
-          float d = (x - center) / width;
-          return exp(-d * d);
-        }`)
-      .replace('#include <opaque_fragment>', `
-        float lengthwise = foilSurface.x;
-        float across = foilSurface.y;
-        float front = smoothstep(-.015, .17, foilSurface.z);
-        float heel = foilSurface.w;
-        float travel = foilLight.x;
-        float shimmer = sin(foilLight.y * .84 + lengthwise * 3.8) * (1.0 - travel);
-        float crownGlint = satinFalloff(lengthwise, .779 - .17 * travel + .016 * shimmer, .069)
-          * satinFalloff(across, .79 - .12 * travel, .29);
-        float heelGlint = satinFalloff(lengthwise, .331 + .16 * travel + .011 * shimmer, .105)
-          * satinFalloff(across, .41, .35);
-        float reflectedCard = mix(crownGlint, heelGlint, heel);
-        float focus = mix(
-          satinFalloff(lengthwise, .781 - .17 * travel, .043) * satinFalloff(across, .89 - .08 * travel, .16),
-          satinFalloff(lengthwise, .331 + .16 * travel, .061) * satinFalloff(across, .27, .20), heel);
-        float lip = max(satinFalloff(across, .017, .029), .7 * satinFalloff(across, .969, .028));
-        float outerArc = mix(
-          .82 * satinFalloff(lengthwise, .251, .19) + .56 * satinFalloff(lengthwise, .69, .17),
-          .85 * satinFalloff(lengthwise, .35, .28) + .28 * satinFalloff(lengthwise, .78, .2), heel);
-        float cool = mix(.49, .78, reflectedCard);
-        vec3 metal = outgoingLight * vec3(cool * .86, cool * .93, cool * 1.035);
-        float wake = smoothstep(.10,.52,foilLight.y) * (1.0 - smoothstep(1.55,2.45,foilLight.y)) * (1.0 - travel);
-        float sweep = wake * satinFalloff(lengthwise, mix(.04,.97,smoothstep(.16,2.25,foilLight.y)), .071);
-        float highlight = reflectedCard * (.55 + .20 * travel) + focus * .93 + lip * (outerArc * .36 + sweep * .41);
-        float machine = across * 223.0 + .17 * sin(lengthwise * 23.0 + across * 7.0);
-        float micro = .60 * sin(machine) + .40 * sin(machine * 1.731 + .5 * sin(lengthwise * 17.0));
-        float visibility = (1.0 - smoothstep(.36,1.74,fwidth(machine))) * reflectedCard;
-        float bevel = satinFalloff(across,.064,.012) + .76 * satinFalloff(across,.913,.015);
-        float edgeFinish = outerArc * bevel * (.075 + .045 * sin(lengthwise * 19.0));
-        metal += vec3(.74, .83, .98) * (highlight + edgeFinish);
-        metal *= 1.0 + micro * visibility * .041;
-        outgoingLight = mix(outgoingLight * vec3(.74,.8,.9), metal, front);
-        #include <opaque_fragment>`);
+        float response = 1.0 - smoothstep(.06,.37,foilLight.x);
+        transformed.z += seal * response * .010 * sin(foilLight.y * .67 + foilCoordinates.x * 5.3);`);
   };
   return material;
 }
@@ -298,8 +215,6 @@ export function livingHelix(
         float pathway = smoothstep(.06,.33,abs(helixSide));
         float bio = (.25 + .57*flow + .37*crestWave) * (.39 + .61*grazing) * (.59 + .41*pathway);
         vec3 lumen = mix(chromaBody,chromaEdge,.56 + .27*sin(current*.55));
-        vec3 reflectionDye = mix(vec3(.62,.90,.94), vec3(.84,1.0,1.0), flow);
-        outgoingLight *= mix(vec3(1.0), reflectionDye, min(.88, helixReflex * chromaMotion.z * 1.5));
         outgoingLight += lumen * bio * chromaMotion.z * (.35 + .43*helixReflex);
         float form = smoothstep(0.0, .83, revealDistance);
         outgoingLight *= dnaLight * form;
