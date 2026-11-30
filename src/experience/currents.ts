@@ -115,6 +115,7 @@ export function currents(spectrum: Spectrum) {
       varying float depth;
       ${spectralUniforms}
       void main() {
+        if (depth<=.15 || depth>=33.0) discard;
         float u=cloth.x,v=cloth.y,seed=cloth.z;
         float envelope=sin(3.14159265*u)*pow(max(0.0,sin(3.14159265*v)),.70);
         float water=sin(u*14.5-phase*.48+seed+2.4*v)*.56

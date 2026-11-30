@@ -5,6 +5,7 @@ import {
 import { basePath } from '../components/content';
 import { livingHelix, satin, translucent, type HelixMotion } from './materials';
 import type { Spectrum } from './spectrum';
+import { yieldPreparation } from './prewarm';
 
 export type OpeningQuality = 'studio' | 'compact';
 
@@ -34,7 +35,7 @@ export async function readModel(name: string, folder: 'opening' | 'universe' = '
 }
 
 // The decode transform belongs in the vertices so projection and deformation use scene units.
-export function stageGeometry(mesh: Mesh) {
+export async function stageGeometry(mesh: Mesh) {
   const geometry = mesh.geometry;
   const point = new Vector3();
   const direction = new Matrix3().getNormalMatrix(mesh.matrixWorld);
@@ -44,7 +45,12 @@ export function stageGeometry(mesh: Mesh) {
   const normals = geometry.getAttribute('normal');
   const position = new Float32Array(positions.count * 3);
   const normal = new Float32Array(normals.count * 3);
+  let slice = performance.now();
   for (let i = 0; i < positions.count; i++) {
+    if (i && (i & 4095) === 0 && performance.now() - slice > 3.5) {
+      await yieldPreparation();
+      slice = performance.now();
+    }
     point.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld).toArray(position, i * 3);
     point.fromBufferAttribute(normals, i).applyMatrix3(direction).normalize().toArray(normal, i * 3);
   }
@@ -53,16 +59,20 @@ export function stageGeometry(mesh: Mesh) {
   for (const type of ['position', 'normal'] as const) {
     const morphs = geometry.morphAttributes[type];
     if (!morphs) continue;
-    geometry.morphAttributes[type] = morphs.map((attribute) => {
+    for (const [index,attribute] of morphs.entries()) {
       const values = new Float32Array(attribute.count * 3);
       for (let i = 0; i < attribute.count; i++) {
+        if (i && (i & 4095) === 0 && performance.now() - slice > 3.5) {
+          await yieldPreparation();
+          slice = performance.now();
+        }
         point.fromBufferAttribute(attribute, i).applyMatrix3(type === 'position' ? vectorBasis : normalRotation);
         point.toArray(values, i * 3);
       }
       const morph = new Float32BufferAttribute(values, 3);
       morph.name = attribute.name;
-      return morph;
-    });
+      morphs[index] = morph;
+    }
   }
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
@@ -78,7 +88,9 @@ export async function loadOpeningLogo(quality: OpeningQuality) {
     meshes.forEach((mesh) => mesh.geometry.dispose());
     throw new Error('The opening mesh must have both foil bands and their Aperture pose.');
   }
-  return ordered.map((mesh) => stageGeometry(mesh!));
+  const geometry: BufferGeometry[] = [];
+  for (const mesh of ordered) geometry.push(await stageGeometry(mesh!));
+  return geometry;
 }
 
 function depthSlabs(source: BufferGeometry) {
@@ -126,7 +138,7 @@ export async function loadOpeningDNA(motion: HelixMotion, spectrum: Spectrum) {
     const veil = mesh.material.name === 'Helix silk';
     const foil = mesh.material.name === 'Helix membrane';
     const ligature = mesh.material.name === 'Molecular links';
-    const geometry = stageGeometry(mesh);
+    const geometry = await stageGeometry(mesh);
     const material = livingHelix(translucent(satin(new MeshPhysicalMaterial({
       color: mesh.material.color, emissive: mesh.material.emissive, emissiveIntensity: mesh.material.emissiveIntensity,
       metalness: foil ? .15 : .073,

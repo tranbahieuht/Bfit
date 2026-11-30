@@ -54,6 +54,11 @@ const shotLengths = keys.slice(1).map((_, shot) => {
   return table;
 });
 const shotRates=shotLengths.map((table,i)=>table[samples]/(keys[i+1][0]-keys[i][0]));
+const sharedRates = keys.map((_, i) => {
+  const before = shotRates[Math.max(0,i-1)];
+  const after = shotRates[Math.min(i,shotRates.length-1)];
+  return Math.min(2*before*after/(before+after),1.5*Math.min(before,after));
+});
 const lensRates = keys.slice(1).map((key, i) => (key[3] - keys[i][3]) / (key[0] - keys[i][0]));
 const lensTangents = keys.map((_, i) => {
   const before = lensRates[i - 1] ?? 0, after = lensRates[i] ?? 0;
@@ -62,12 +67,15 @@ const lensTangents = keys.map((_, i) => {
 function atDistance(shot:number,u:number){
   const table=shotLengths[shot];
   const rate=shotRates[shot];
-  const left=2*shotRates[Math.max(0,shot-1)]/(rate+shotRates[Math.max(0,shot-1)]);
-  const right=2*shotRates[Math.min(shotRates.length-1,shot+1)]/(rate+shotRates[Math.min(shotRates.length-1,shot+1)]);
-  const limit=Math.min(1,3/(left+right));
-  const distance=(u*u*(3-2*u)+limit*u*(1-u)*(left*(1-u)-right*u))*table[samples];
-  let interval=0;
-  while(interval<samples-1 && table[interval+1]<distance) interval++;
+  const left=sharedRates[shot]/rate;
+  const right=sharedRates[shot+1]/rate;
+  const distance=(u*u*(3-2*u)+u*(1-u)*(left*(1-u)-right*u))*table[samples];
+  let interval=0, high=samples;
+  while(high-interval>1) {
+    const middle=(interval+high) >> 1;
+    if (table[middle]<=distance) interval=middle;
+    else high=middle;
+  }
   return (interval+(distance-table[interval])/(table[interval+1]-table[interval]))/samples;
 }
 const target = new Vector3();

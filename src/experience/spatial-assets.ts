@@ -8,11 +8,12 @@ import { bendMaterial, tissueFlow, tissueRates, type MotionUniform } from './kin
 import { spectralCoat, translucent } from './materials';
 import { readModel, stageGeometry } from './opening-assets';
 import { spectralUniforms, type Spectrum } from './spectrum';
+import { warmPrograms } from './prewarm';
 
 const cues = [
-  { name: 'mind', prepare: .065, start: .216, end: .510, family: 'neural', focal: 30.1, amplitude: .092, pace: .118 },
-  { name: 'time', prepare: .214, start: .364, end: .656, family: 'time', focal: 45.7, amplitude: .064, pace: .082 },
-  { name: 'bana', prepare: .361, start: .528, end: .804, family: 'core', focal: 58.6, amplitude: .092, pace: .103 },
+  { name: 'mind', prepare: .024, idle: .85, start: .216, end: .510, family: 'neural', focal: 30.1, amplitude: .092, pace: .118 },
+  { name: 'time', prepare: .036, idle: 2.1, start: .364, end: .656, family: 'time', focal: 45.7, amplitude: .064, pace: .082 },
+  { name: 'bana', prepare: .120, idle: 3.3, start: .528, end: .804, family: 'core', focal: 58.6, amplitude: .092, pace: .103 },
 ] as const;
 type Cue = typeof cues[number];
 type Name = Cue['name'];
@@ -111,7 +112,7 @@ async function loadSubject(cue: Cue, spectrum: Spectrum) {
     const authored = source.material;
     const detail = /branching filaments|luminous silk|Drawn platinum edge/i.test(authored.name);
     const inner = /cell interior|guiding spine/i.test(authored.name);
-    const shape = stageGeometry(source);
+    const shape = await stageGeometry(source);
     if (shape.boundingSphere) shape.boundingSphere.radius+=.31;
     const material = translucent(new MeshPhysicalMaterial({
       color: authored.color, emissive: authored.emissive, emissiveIntensity: authored.emissiveIntensity*(inner?3.55:1.21),
@@ -175,6 +176,7 @@ export function spatialAssets(renderer: WebGLRenderer, camera: PerspectiveCamera
   spectrum: Spectrum, invalidate: () => void) {
   type Subject=Awaited<ReturnType<typeof loadSubject>>;
   const subjects: Partial<Record<Name,Subject>> = {};
+  const pending: Partial<Record<Name,Subject>> = {};
   const started=new Set<Name>();
   const live={mind:false,time:false,bana:false};
   const ready={mind:false,time:false,bana:false};
@@ -183,7 +185,7 @@ export function spatialAssets(renderer: WebGLRenderer, camera: PerspectiveCamera
   return {
     update(time: number, progress: number, detail: number, ratio: number) {
       for(const cue of cues) {
-        if (!started.has(cue.name) && progress>=cue.prepare && progress<cue.end+.07) {
+        if (!started.has(cue.name) && (progress>=cue.prepare || time>cue.idle) && progress<cue.end+.07) {
           started.add(cue.name);
           const start=performance.now();
           void loadSubject(cue,spectrum).then(async (subject)=>{
@@ -191,19 +193,24 @@ export function spatialAssets(renderer: WebGLRenderer, camera: PerspectiveCamera
             performance.measure(`bfit:${cue.name}:load-and-decode`,{start,end:performance.now()});
             const linked=performance.now();
             try {
-              await renderer.compileAsync(subject.group,camera,scene);
+              await warmPrograms(renderer,camera,scene,subject.group,()=>disposed);
               if (disposed) {subject.dispose();return;}
               performance.measure(`bfit:${cue.name}:compile`,{start:linked,end:performance.now()});
               subject.group.visible=false;
-              subjects[cue.name]=subject;
-              ready[cue.name]=true;
-              scene.add(subject.group);
+              pending[cue.name]=subject;
               invalidate();
             } catch {subject.dispose();}
           }).catch(()=>{});
         }
-        const subject=subjects[cue.name];
         const visible=progress>cue.start && progress<cue.end;
+        if (pending[cue.name] && !visible) {
+          const model=pending[cue.name]!;
+          delete pending[cue.name];
+          subjects[cue.name]=model;
+          ready[cue.name]=true;
+          scene.add(model.group);
+        }
+        const subject=subjects[cue.name];
         live[cue.name]=Boolean(subject && visible);
         if(subject) {
           subject.group.visible=visible;
@@ -212,6 +219,10 @@ export function spatialAssets(renderer: WebGLRenderer, camera: PerspectiveCamera
       }
       return state;
     },
-    dispose(){disposed=true; for(const subject of Object.values(subjects))subject.dispose();},
+    dispose(){
+      disposed=true;
+      for(const subject of Object.values(subjects))subject.dispose();
+      for(const subject of Object.values(pending))subject.dispose();
+    },
   };
 }

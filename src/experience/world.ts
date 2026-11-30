@@ -17,6 +17,8 @@ import { connectiveFibers, dna, logo, type Quality } from './sculptures';
 import { createSpectrum } from './spectrum';
 import { spatialAssets } from './spatial-assets';
 import { currents } from './currents';
+import { displayClock, gpuClock } from './frame-clock';
+import { warmPrograms } from './prewarm';
 
 // Scroll, key, edge, fill, environment angle, fog, exposure.
 const studio = [
@@ -37,9 +39,10 @@ const studio = [
   [1,1.17,.84,.46,.08,.040,1.01],
 ] as const;
 
-type ScrollState = { progress: number; index: number; fraction: number };
+type ScrollState = { progress: number; index: number; navigation?: boolean };
 type WorldCallbacks = {
   syncScroll(): void;
+  present(progress: number): void;
   ready(progress: number): boolean;
   failure(): void;
   opening(cues: OpeningCues | null, dt: number): void;
@@ -97,6 +100,8 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
   const quality = qualities[highest];
   const detailed = highest === 2;
   const governor = qualityGovernor(highest, software);
+  const display = displayClock();
+  const gpu = gpuClock(gl);
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.03;
@@ -151,9 +156,9 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
   const streams = currents(colors);
   world.add(backlight.group, streams.group, studioField.group, source.group);
   const preparation = [
-    [rails, .006, .040], [passages, .013, .052], [nerves, .111, .222],
-    [loop, .253, .366], [core, .365, .522], [fibers, .426, .539], [living, .641, .790],
-    [arrival, .747, .866],
+    ['passages', passages, 0, .052], ['time-bridge', loop, .075, .366],
+    ['bana-exit', fibers, .157, .539], ['return-loop', living, .250, .790],
+    ['return-logo', arrival, .300, .866],
   ] as const;
   const prepared = new Set<object>();
   let preparationHandle = 0;
@@ -166,10 +171,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
   let firstPaintTime = 0;
   let openingStarted: number | undefined;
   let previousNeural = 1;
-  let last = 0;
   let lastPaint = 0;
-  let nextIdleFrame = 0;
-  let measuredWork = 0;
   let demand = true;
   let seconds = 0;
   let detail: number = governor.mode.secondary;
@@ -180,6 +182,9 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
   let viewportHeight = 0;
   let renderWidth = 0;
   let renderHeight = 0;
+  let resolutionPending = 0;
+  let lastInput = -Infinity;
+  let lastTarget = NaN;
   const delivery: OpeningQuality = detailed ? 'studio' : 'compact';
   let pendingLogo: Awaited<ReturnType<typeof loadOpeningLogo>> | undefined;
   let pendingDNA: Awaited<ReturnType<typeof loadOpeningDNA>> | undefined;
@@ -190,6 +195,8 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
   let previousLogo: boolean | undefined;
   let previousDna: boolean | undefined;
   let previousSubject = '';
+  let poseProgress = -1;
+  let pose = openingPose(0);
 
   void loadOpeningLogo(delivery).then((geometry) => {
     if (disposed) geometry.forEach((band) => band.dispose());
@@ -207,7 +214,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
         try {
           const linked = performance.now();
           performance.measure('bfit:body:load-and-decode',{start,end:linked});
-          await renderer.compileAsync(model.group, camera, world);
+          await warmPrograms(renderer,camera,world,model.group,()=>disposed || lost);
           if (!disposed) {
             performance.measure('bfit:body:compile',{start:linked,end:performance.now()});
             pendingDNA = model;
@@ -222,20 +229,23 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
 
   function prepareNextShot(progress: number) {
     if (software || document.hidden || preparationHandle || compiling || !window.requestIdleCallback || !revealed) return;
-    const previewingOpening = progress < .006 && seconds > 1.05 && openingStarted === undefined;
-    const upcoming = preparation.find(([shot, approach, entrance], index) => !prepared.has(shot)
-      && (index < 2 && previewingOpening || progress >= approach && progress < entrance));
+    const resting = progress < .006 && seconds > 1.05 && openingStarted === undefined;
+    const upcoming = preparation.find(([,shot, approach, entrance]) => !prepared.has(shot)
+      && (resting || progress >= approach && progress < entrance));
     if (!upcoming) return;
-    preparationHandle = window.requestIdleCallback(() => {
+    preparationHandle = window.requestIdleCallback((deadline) => {
       preparationHandle = 0;
-      const [shot, , stop] = upcoming;
+      const [name,shot, , stop] = upcoming;
       if (disposed || lost || document.hidden || renderedProgress >= stop) return;
+      if (deadline.timeRemaining() < 3) return;
       prepared.add(shot);
       compiling = true;
-      // Keep first-use shader linking and CPU geometry creation out of the scroll callback.
-      void Promise.resolve().then(() => renderer.compileAsync(shot.prepare().group, camera, world))
+      const build = performance.now();
+      const group = shot.prepare().group;
+      performance.measure(`bfit:${name}:build`,{start:build,end:performance.now()});
+      void warmPrograms(renderer,camera,world,group,()=>disposed || lost)
         .catch(() => {}).finally(() => { compiling = false; });
-    }, { timeout: 190 });
+    });
   }
 
   function resize() {
@@ -247,11 +257,10 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     camera.updateProjectionMatrix();
     const dprLimit = (software ? .84 : quality.dpr) * governor.scale;
     const ratio = Math.min(window.devicePixelRatio || 1, dprLimit, Math.sqrt(3_500_000 / (w * h)));
-    if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
-    if (w !== renderWidth || h !== renderHeight) {
+    if (w !== renderWidth || h !== renderHeight || renderer.getPixelRatio() !== ratio) {
       renderWidth = w;
       renderHeight = h;
-      renderer.setSize(w, h, false);
+      renderer.setDrawingBufferSize(w, h, ratio);
     }
     canvas.dataset.atmosphereSize = backlight.resize(w, h, ratio, governor.mode);
     canvas.dataset.visualQuality = governor.mode.name;
@@ -263,12 +272,13 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     seconds += ambientStep;
     const t = seconds * cosmicControls.motionIntensity;
     detail += (governor.mode.secondary - detail) * -Math.expm1(-dt / .42);
-    const p = Number.isNaN(renderedProgress) ? scroll.progress : followScroll(renderedProgress, scroll.progress, dt);
+    const p = Number.isNaN(renderedProgress) ? scroll.progress : followScroll(renderedProgress, scroll.progress, dt, scroll.navigation);
+    callbacks.present(p);
     renderedProgress = p;
     spectrum.update(p, t, detail);
-    if (!requestedDNA && p < .349 && (p >= .009 || seconds > .93)) requestDNA();
+    if (!requestedDNA && (p < .349 || p >= .88)) requestDNA();
     // Swap delivery meshes while their close-up surfaces are outside the camera's current shot.
-    if (pendingLogo && (p < .021 || p >= .087)) {
+    if (pendingLogo && (!revealed || p >= .087)) {
       source.bands.forEach((band, i) => {
         band.geometry.dispose();
         band.geometry = pendingLogo![i];
@@ -277,7 +287,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
       pendingLogo = undefined;
       deliveryLogo = true;
     }
-    if (pendingDNA) {
+    if (pendingDNA && (p < .036 || p >= .349)) {
       biological = pendingDNA;
       pendingDNA = undefined;
       world.add(biological.group);
@@ -287,11 +297,13 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     if (previousLogo !== deliveryLogo) canvas.dataset.openingMesh = (previousLogo = deliveryLogo) ? delivery : 'fallback';
     if (previousDna !== Boolean(biological)) canvas.dataset.dnaMesh = (previousDna = Boolean(biological)) ? 'universe' : 'fallback';
     // Keep the still in place during the short initial decode window, then start from the same clock as the canvas.
-    if (!revealed && (useCycles || p >= .018 || ms - firstPaintTime >= 480)) {
+    const openingWait = ms - firstPaintTime;
+    const heroPrepared = deliveryLogo && (useCycles || openingWait >= 200);
+    if (!revealed && (heroPrepared || p >= .018 || openingWait >= 480)) {
       revealed = true;
-      if (callbacks.ready(p)) openingStarted = ms;
+      if (callbacks.ready(p)) openingStarted = seconds;
     }
-    const elapsed = openingStarted === undefined ? openingDuration : (ms - openingStarted) / 1000;
+    const elapsed = openingStarted === undefined ? openingDuration : seconds - openingStarted;
     if (p >= .005 || elapsed >= openingDuration) openingStarted = undefined;
     const cues = openingStarted === undefined ? null : openingCues(elapsed);
     if (revealed) callbacks.opening(cues, dt);
@@ -364,7 +376,10 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     fog.density=a[5]+(b[5]-a[5])*blend;
     renderer.toneMappingExposure=cosmicControls.exposure * (a[6]+(b[6]-a[6])*blend);
     palette.lamella.envMapIntensity = .15 + .89 * entryLight;
-    const pose = openingPose(p);
+    if (p !== poseProgress) {
+      poseProgress = p;
+      pose = openingPose(p);
+    }
     source.group.rotation.y = pose.restYaw + (.023 * px + .006 * Math.sin(t * .29)) * entrance;
     source.group.rotation.x = pose.restPitch + .018 * py * entrance;
     const twist = pose.aperture;
@@ -404,10 +419,12 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
       closing.group.rotation.y = (.56 * (1 - join)) + .034 * Math.sin(t * .39);
       closing.group.rotation.x = .27 * (1 - join);
       closing.detail.position.z = -.19 * (1 - join);
-      closing.illuminate(1 - join);
+      closing.illuminate(1 - join,t);
     }
     backlight.update(seconds, p, px, py, studioLight, camera, spectrum.density);
-    renderer.render(world, camera);
+    gpu.begin();
+    try { renderer.render(world, camera); }
+    finally { gpu.end(); }
     prepareNextShot(p);
     lastPaint = ms;
   }
@@ -416,29 +433,41 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     frame = 0;
     if (disposed || lost || document.hidden) return;
     callbacks.syncScroll();
+    if (scroll.progress !== lastTarget) {
+      lastTarget = scroll.progress;
+      lastInput = ms;
+    }
+    display.step(ms);
     const moving = renderedProgress !== scroll.progress;
-    const immediate = moving || demand || !revealed || openingStarted !== undefined;
-    const elapsed = ms - last;
-    if (last && (immediate || lastPaint === last) && governor.sample(ms, elapsed, measuredWork)) resize();
-    if (immediate || ms + .85 >= nextIdleFrame) {
+    const divisor = Math.max(governor.divisor, scroll.index === 7 && !moving ? 2 : 1);
+    if (resolutionPending && (ms - lastInput > 140 || ms - resolutionPending > 1600)) {
+      resolutionPending = 0;
+      resize();
+    }
+    if (demand || display.due(divisor)) {
       demand = false;
       try {
         const cpuStart = performance.now();
         const firstPaint = lastPaint === 0;
         if (firstPaint && !revealed) firstPaintTime = ms;
         const ambientStep = firstPaint ? 1 / 60 : Math.max(.001,(ms - lastPaint) / 1000);
+        const gap = display.elapsedSinceRender;
         layout(ms, Math.min(.073,ambientStep), ambientStep);
-        measuredWork = performance.now() - cpuStart;
-        const spacing = scroll.index === 7 ? 50 : governor.mode.idleInterval;
-        nextIdleFrame = immediate || ms > nextIdleFrame + spacing ? ms + spacing : nextIdleFrame + spacing;
+        display.rendered();
+        const previousScale = governor.scale;
+        if (!firstPaint && (divisor === governor.divisor) &&
+            governor.sample(ms, display.interval, gap, performance.now() - cpuStart, gpu.cost)) {
+          canvas.dataset.frameDivisor = String(governor.divisor);
+          if (previousScale !== governor.scale && moving) resolutionPending ||= ms;
+          else resize();
+        }
       }
       catch {
         lost = true;
         callbacks.failure();
         return;
       }
-    } else measuredWork = 0;
-    last = ms;
+    }
     if (!frame) frame = requestAnimationFrame(draw);
   }
 
@@ -453,12 +482,10 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     const response = event.pointerType === 'touch' ? .36 : 1;
     pointerTarget.x = (event.clientX / innerWidth - .5) * 2 * response;
     pointerTarget.y = (event.clientY / innerHeight - .5) * 2 * response;
-    invalidate();
   }
 
   function resetPointer() {
     pointerTarget.x = pointerTarget.y = 0;
-    invalidate();
   }
 
   function releaseTouch(event: PointerEvent) {
@@ -470,8 +497,9 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
       cancelAnimationFrame(frame);
       frame = 0;
     } else {
-      last = lastPaint = 0;
-      nextIdleFrame = 0;
+      lastPaint = 0;
+      display.reset();
+      gpu.reset();
       governor.reset();
       invalidate();
     }
@@ -500,6 +528,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     dispose() {
       disposed = true;
       cancelAnimationFrame(frame);
+      gpu.reset();
       if (preparationHandle) window.cancelIdleCallback(preparationHandle);
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', track);

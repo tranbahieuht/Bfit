@@ -5,12 +5,12 @@ export function damp(current: number, target: number, seconds: number, response:
   return current + (target - current) * -Math.expm1(-seconds / response);
 }
 
-export function followScroll(current: number, target: number, seconds: number) {
+export function followScroll(current: number, target: number, seconds: number, navigation = false) {
   const delta = target - current;
   const distance = Math.abs(delta);
   if (distance < .00004) return target;
-  const response = cosmicControls.cameraDamping;
-  const speed = cosmicControls.scrollSpeedLimit;
+  const response = navigation ? .035 : cosmicControls.cameraDamping;
+  const speed = navigation ? 4.2 : cosmicControls.scrollSpeedLimit;
   // Integrate the speed-limited part first, then use an exponential as the camera approaches.
   const threshold = speed * response;
   const fastTime = Math.max(0, (distance - threshold) / speed);

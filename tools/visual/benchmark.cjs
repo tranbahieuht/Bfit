@@ -7,6 +7,7 @@ const path = require('node:path');
 const url = process.argv[2];
 const folder = path.resolve(process.argv[3] || 'review/cosmic-biofluid');
 const record = process.argv.includes('--record');
+const idleDuration = process.argv.includes('--long-idle') ? 30000 : 1800;
 if (!url) throw new Error('Pass the preview URL and an output folder.');
 fs.mkdirSync(folder, { recursive: true });
 
@@ -19,7 +20,7 @@ const worldReady = (page) => page.waitForSelector('.journey-ui[data-engine=live]
 function instrument() {
   try { sessionStorage.setItem('bfit-cinematic-opening','1'); } catch {}
   const state = { frames:[], gpu:[], input:[], long:[], live:null, lcp:null, running:false, gpuSupported:false,
-    textureBytes:0, texturePeakBytes:0, shaderSubmissions:[] };
+    textureBytes:0, texturePeakBytes:0, shaderSubmissions:[], ticks:[] };
   window.__bfitProfile = state;
   const now = () => performance.now();
   for (const [type, report] of [
@@ -109,7 +110,7 @@ function instrument() {
         gpu={gl:this,extension};
         state.gpuSupported=Boolean(extension);
       }
-      if(gpu.extension && gpu.gl===this && !active){
+      if(gpu.extension && gpu.gl===this && !active && !this.getQuery(gpu.extension.TIME_ELAPSED_EXT,this.CURRENT_QUERY)){
         const query=this.createQuery();
         this.beginQuery(gpu.extension.TIME_ELAPSED_EXT,query);
         active=query;
@@ -122,6 +123,7 @@ function instrument() {
   window.requestAnimationFrame=function(callback){
     return request((timestamp)=>{
       if(!state.running)return callback(timestamp);
+      if(state.ticks.at(-1)!==timestamp)state.ticks.push(timestamp);
       frame={time:timestamp,draws:0,tris:0,queried:false};
       const start=now();
       try { callback(timestamp); }
@@ -133,6 +135,7 @@ function instrument() {
         }
         if(frame.draws){
           state.frames.push({time:timestamp,cpu:now()-start,draws:frame.draws,tris:frame.tris,
+            chapter:document.querySelector('.journey-ui')?.dataset.chapter,
             quality:document.querySelector('canvas')?.dataset.visualQuality ?? null});
           if(inputAt!==null){state.input.push(Math.max(0,start-inputAt));inputAt=null;}
         }
@@ -157,7 +160,13 @@ const percentile=(values,p)=>values.length ? Number([...values].sort((a,b)=>a-b)
 const sample=(values)=>({median:percentile(values,.5),p95:percentile(values,.95),p99:percentile(values,.99),max:percentile(values,1)});
 function summary(data){
   const times=data.frames.slice(1).map((frame,i)=>frame.time-data.frames[i].time);
-  return {frames:data.frames.length,renderIntervalMs:sample(times),longFramesOver50ms:times.filter(t=>t>50).length,
+  const elapsed=data.frames.at(-1)?.time-data.frames[0]?.time;
+  const rafTimes=data.ticks.slice(1).map((time,i)=>time-data.ticks[i]);
+  const renderedFps=elapsed>0?Number((1000*times.length/elapsed).toFixed(2)):null;
+  return {frames:data.frames.length,renderedFps,rafIntervalMs:sample(rafTimes),renderIntervalMs:sample(times),
+    longFramesOver50ms:times.filter(t=>t>50).length,
+    stalls:times.flatMap((gap,i)=>gap>50?[{...data.frames[i+1],gap,previousCpu:data.frames[i].cpu}]:[]),
+    longTaskEntries:data.long,
     renderCallbackCpuMs:sample(data.frames.map(frame=>frame.cpu)),gpuElapsedMs:sample(data.gpu),gpuSamples:data.gpu.length,
     gpuTimerSupported:data.gpuSupported,scrollEventToRenderMs:sample(data.input),drawCalls:sample(data.frames.map(frame=>frame.draws)),
     triangles:sample(data.frames.map(frame=>frame.tris)),longTasks:data.long.length,
@@ -212,16 +221,16 @@ async function run(page, duration, reverse=false, idle=false) {
         scrollTo({top:positions[i]+(positions[i+1]-positions[i])*fraction,behavior:'instant'});
         return elapsed<1;
       };
-      state.frames=[];state.gpu=[];state.input=[];state.long=[];state.running=true;
+      state.frames=[];state.gpu=[];state.input=[];state.long=[];state.ticks=[];state.running=true;
       await new Promise(resolve=>requestAnimationFrame(function next(t){
         if(drive(t))requestAnimationFrame(next); else setTimeout(resolve,160);
       }));
     } else {
-      state.frames=[];state.gpu=[];state.input=[];state.long=[];state.running=true;
+      state.frames=[];state.gpu=[];state.input=[];state.long=[];state.ticks=[];state.running=true;
       await new Promise(resolve=>setTimeout(resolve,duration));
     }
     state.running=false;
-    return {frames:state.frames,gpu:state.gpu,input:state.input,long:state.long,gpuSupported:state.gpuSupported,
+    return {frames:state.frames,gpu:state.gpu,input:state.input,long:state.long,ticks:state.ticks,gpuSupported:state.gpuSupported,
       heap:performance.memory?.usedJSHeapSize??null,textureBytes:state.textureBytes,texturePeakBytes:state.texturePeakBytes};
   },{duration,reverse,idle,chapters});
   return summary(data);
@@ -240,7 +249,7 @@ async function recordJourney(browser, name, width, height, mobile) {
     });
     await page.goto(url, {waitUntil: 'domcontentloaded'});
     await worldReady(page);
-    await page.waitForTimeout(2900);
+    await page.waitForTimeout(process.argv.includes('--long-idle') ? idleDuration : 2900);
     await run(page, 14500);
     await page.waitForTimeout(1250);
     await run(page, 10900, true);
@@ -277,7 +286,7 @@ async function main(){
       const gl=canvas.getContext('webgl2'),info=gl.getExtension('WEBGL_debug_renderer_info');
       return [gl.getParameter(info?.UNMASKED_RENDERER_WEBGL??gl.RENDERER),canvas.width,canvas.height,canvas.dataset.openingMesh,canvas.dataset.dnaMesh];
     });
-    const idle=await run(page,1800,false,true);
+    const idle=await run(page,idleDuration,false,true);
     const forward=await run(page,10500);
     const reverse=await run(page,7550,true);
     const pipeline=await page.evaluate(()=>({

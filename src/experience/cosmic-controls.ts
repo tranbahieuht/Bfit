@@ -15,21 +15,20 @@ export const cosmicControls = {
   motionIntensity: 1,
   geometryDetail: 1,
   chapterTransitionWidth: 1,
-  cameraDamping: .054,
+  cameraDamping: .044,
   scrollSpeedLimit: 2.75, // Normalized progress per second, including rapid jumps.
   qualityWindow: 52,
   downgradeCooldownMs: 2800,
   recoveryCooldownMs: 7200,
   slowFrameShare: .27,
   steadyFrameShare: .055,
-  cpuBudgetMs: 7.5,
 } as const;
 
-// Reduce atmospheric layers, particle counts and idle work before changing canvas resolution.
+// Reduce secondary layers and density before changing resolution or cadence.
 export const cosmicQuality = [
-  { name: 'low', dust: .41, secondary: .56, idleInterval: 50 },
-  { name: 'balanced', dust: .71, secondary: .79, idleInterval: 33.33 },
-  { name: 'high', dust: 1, secondary: 1, idleInterval: 16.67 },
+  { name: 'low', dust: .41, secondary: .56 },
+  { name: 'balanced', dust: .71, secondary: .79 },
+  { name: 'high', dust: 1, secondary: 1 },
 ] as const;
 
 export type CosmicQuality = typeof cosmicQuality[number];
@@ -41,30 +40,40 @@ export function qualityGovernor(maximum: QualityLevel, software: boolean) {
   let lastChange = 0;
   let samples = 0;
   let late = 0;
+  let missed = 0;
   let steadyWindows = 0;
-  let refresh = 16.7;
+  let divisor = 1;
   const minScale = software ? .78 : .70;
 
   return {
     get mode() { return cosmicQuality[level]; },
     get scale() { return scale; },
-    reset() { samples = late = steadyWindows = 0; },
-    sample(now: number, rafMs: number, cpuMs: number) {
-      if (rafMs < 3 || rafMs > 280) return false;
-      if (rafMs < refresh) refresh += .15 * (rafMs - refresh);
-      const frameBudget = Math.max(15.2, refresh * 1.48);
-      if (rafMs > frameBudget || cpuMs > cosmicControls.cpuBudgetMs) late++;
+    get divisor() { return divisor; },
+    reset() { samples = late = missed = steadyWindows = 0; },
+    sample(now: number, refresh: number, gap: number, cpuMs: number, gpuMs: number) {
+      if (gap < 3 || gap > 280) return false;
+      const budget = refresh * divisor;
+      const missedFrame = gap > budget + refresh*.68;
+      if (missedFrame) missed++;
+      // GPU timers may include asynchronous queue delays. Require timing pressure to affect delivery.
+      const overloaded = missedFrame || cpuMs > budget*.82 || (gpuMs > budget && gap > budget + refresh*.30);
+      if (overloaded) late++;
       if (++samples < cosmicControls.qualityWindow) return false;
       const share = late / samples;
-      samples = late = 0;
+      const missedShare = missed / samples;
+      samples = late = missed = 0;
       steadyWindows = share < cosmicControls.steadyFrameShare ? steadyWindows + 1 : 0;
       const elapsed = now - lastChange;
       if (share >= cosmicControls.slowFrameShare && elapsed >= cosmicControls.downgradeCooldownMs) {
         if (level > 0) level--;
         else if (scale > minScale) scale = Math.max(minScale, scale * .88);
+        else if (divisor < 3 && missedShare > .40) divisor++;
         else return false;
       } else if (steadyWindows >= 4 && elapsed >= cosmicControls.recoveryCooldownMs) {
-        if (scale < 1) scale = Math.min(1, scale + .14);
+        if (divisor > 1) {
+          if (cpuMs > refresh*.6 || gpuMs > refresh*.76) return false;
+          divisor--;
+        } else if (scale < 1) scale = Math.min(1, scale + .14);
         else if (level < maximum) level++;
         else return false;
       } else return false;
