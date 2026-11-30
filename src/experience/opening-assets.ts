@@ -8,13 +8,23 @@ import type { Spectrum } from './spectrum';
 
 export type OpeningQuality = 'studio' | 'compact';
 
-async function readModel(name: string) {
+export async function readModel(name: string, folder: 'opening' | 'universe' = 'opening') {
   const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
     import('three/addons/loaders/GLTFLoader.js'),
     import('three/addons/libs/meshopt_decoder.module.js'),
   ]);
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const { scene } = await loader.loadAsync(`${basePath}/cgi/opening/${name}.glb`);
+  const directory = `${basePath}/cgi/${folder}/`;
+  const url = `${directory}${name}.glb`;
+  let scene: Group;
+  if (folder==='universe') {
+    const response=await fetch(url);
+    if (!response.ok) throw new Error(`BFit asset ${name} returned ${response.status}`);
+    const data=await response.arrayBuffer();
+    const start=performance.now();
+    ({scene}=await loader.parseAsync(data,directory));
+    performance.measure(`bfit:${name}:parse-and-meshopt`,{start,end:performance.now()});
+  } else ({scene}=await loader.loadAsync(url));
   scene.updateMatrixWorld(true);
   const meshes: Mesh[] = [];
   scene.traverse((object) => {
@@ -24,7 +34,7 @@ async function readModel(name: string) {
 }
 
 // The decode transform belongs in the vertices so projection and deformation use scene units.
-function stageGeometry(mesh: Mesh) {
+export function stageGeometry(mesh: Mesh) {
   const geometry = mesh.geometry;
   const point = new Vector3();
   const direction = new Matrix3().getNormalMatrix(mesh.matrixWorld);
@@ -99,8 +109,8 @@ function depthSlabs(source: BufferGeometry) {
   return slabs;
 }
 
-export async function loadOpeningDNA(quality: OpeningQuality, motion: HelixMotion, spectrum: Spectrum) {
-  const meshes = await readModel(`dna-${quality}`);
+export async function loadOpeningDNA(motion: HelixMotion, spectrum: Spectrum) {
+  const meshes = await readModel('body','universe');
   const originals = new Set(meshes.flatMap((mesh) => mesh.material));
   const group = new Group();
   const parts: { mesh: Mesh<BufferGeometry, MeshPhysicalMaterial>; start: number; reach: { value: number } }[] = [];
@@ -113,21 +123,22 @@ export async function loadOpeningDNA(quality: OpeningQuality, motion: HelixMotio
       mesh.geometry.dispose();
       continue;
     }
-    const veil = mesh.material.name === 'Translucent filaments';
-    const foil = mesh.material.name === 'Satin ribbons';
-    const ligature = mesh.material.name === 'Fine silver ligatures';
+    const veil = mesh.material.name === 'Helix silk';
+    const foil = mesh.material.name === 'Helix membrane';
+    const ligature = mesh.material.name === 'Molecular links';
     const geometry = stageGeometry(mesh);
     const material = livingHelix(translucent(satin(new MeshPhysicalMaterial({
-      color: foil ? 0x88b9c2 : veil ? 0x83abb4 : 0x9ca5c9,
+      color: mesh.material.color, emissive: mesh.material.emissive, emissiveIntensity: mesh.material.emissiveIntensity,
       metalness: foil ? .15 : .073,
       roughness: foil ? .29 : .32,
       clearcoat: foil ? .33 : .21,
       clearcoatRoughness: .35,
       envMapIntensity: foil ? .91 : .56,
     }))), motion, foil ? .62 : .44, spectrum, light, ligature ? ligatureGrowth : growth, !!geometry.getAttribute('_dna_center'));
-    finishes.set(material, veil ? .52 : foil ? .87 : .74);
+    finishes.set(material, veil ? .66 : foil ? .86 : .72);
     for (const slab of depthSlabs(geometry)) {
       const part = new Mesh(slab, material);
+      part.renderOrder = foil ? 3 : veil ? 4 : 2;
       parts.push({ mesh: part, start: -(slab.boundingBox?.max.z ?? 0), reach: ligature ? ligatureGrowth : growth });
       group.add(part);
     }

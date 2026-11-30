@@ -105,13 +105,13 @@ export function logo(palette: Palette, quality: Quality, opening = false) {
   batch(detail, paths[0], opening ? palette.openingThreads : palette.threads);
   batch(detail, paths[1], opening ? palette.openingFineThreads : palette.fineThreads);
   const junctionMaterial = opening ? palette.pearl : palette.nickel;
-  const studs = new IcosahedronGeometry(1, 4);
+  const studs = new IcosahedronGeometry(1, 2);
   const halos: Mesh[] = [];
   for (const [i, point] of junctions.entries()) {
     const stud = new Mesh(studs.clone(), junctionMaterial);
     stud.position.copy(point);
-    const size = (opening ? [.037,.032,.028] : [.051,.043,.038])[i];
-    stud.scale.set(size, size, .73 * size);
+    const size = (opening ? [.021,.017,.014] : [.035,.029,.024])[i];
+    stud.scale.set(.83*size, size, .62 * size);
     detail.add(stud);
     if (opening) continue;
     const bezel = new Mesh(new TorusGeometry(size * .92, size * .059, 7, 32), palette.titanium);
@@ -119,7 +119,7 @@ export function logo(palette: Palette, quality: Quality, opening = false) {
     bezel.position.z += .014;
     bezel.rotation.set(.12 * (i - 1), -.19, 0);
     detail.add(bezel);
-    const sizeOfLight = .34 - i * .033;
+    const sizeOfLight = .18 - i * .018;
     const halo = flarePlate(sizeOfLight, sizeOfLight, i / 2, palette);
     halo.position.copy(point);
     halo.position.z += size * 1.02;

@@ -7,10 +7,16 @@ export function damp(current: number, target: number, seconds: number, response:
 
 export function followScroll(current: number, target: number, seconds: number) {
   const delta = target - current;
-  if (Math.abs(delta) < .00007 || Math.abs(delta) > .035) return target;
-  const next = damp(current, target, seconds, cosmicControls.cameraDamping);
-  const remaining = Math.min(cosmicControls.scrollSensitivity, Math.abs(target - next));
-  return target - Math.sign(delta) * remaining;
+  const distance = Math.abs(delta);
+  if (distance < .00004) return target;
+  const response = cosmicControls.cameraDamping;
+  const speed = cosmicControls.scrollSpeedLimit;
+  // Integrate the speed-limited part first, then use an exponential as the camera approaches.
+  const threshold = speed * response;
+  const fastTime = Math.max(0, (distance - threshold) / speed);
+  if (seconds <= fastTime) return current + Math.sign(delta) * speed * seconds;
+  const remaining = Math.min(distance, threshold) * Math.exp(-(seconds-fastTime)/response);
+  return remaining < .00004 ? target : target - Math.sign(delta)*remaining;
 }
 export const apertureAt = (progress: number) => ease(.033, .065, progress);
 

@@ -5,7 +5,6 @@ import {
 import { basePath } from '../components/content';
 import plates from './opening-plates.json';
 import { cosmicControls } from './cosmic-controls';
-import { spectralUniforms, thinFilm, type Spectrum } from './spectrum';
 
 const platePath = `${basePath}/cgi/opening`;
 const cacheSize = 5;
@@ -41,7 +40,7 @@ export function prepareFoil(geometry: BufferGeometry) {
   if (uv) geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2));
 }
 
-export function openingLook(invalidate: () => void, finishMotion: { value: Vector4 }, spectrum: Spectrum) {
+export function openingLook(invalidate: () => void, finishMotion: { value: Vector4 }) {
   // Each plate shades the original 3D surface from its own calibrated camera.
   // During scroll the geometry supplies the silhouette, occlusion, and motion.
   const transparent = new DataTexture(new Uint8Array(4), 1, 1);
@@ -66,12 +65,12 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
   }));
   const materials = uniforms.map((projection) => {
     const material = new MeshPhysicalMaterial({
-      color: 0xb1b1b1, metalness: .96, roughness: .39, envMapIntensity: 1.24, side: DoubleSide,
-      anisotropy: .66, clearcoat: .035, clearcoatRoughness: .43,
+      color: 0xb8b6b1, metalness: .96, roughness: .34, envMapIntensity: 1.22, side: DoubleSide,
+      anisotropy: .56, clearcoat: .049, clearcoatRoughness: .37,
     });
     material.customProgramCacheKey = () => 'bfit-opening-projection';
     material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, projection, spectrum, { finishMotion });
+      Object.assign(shader.uniforms, projection, { finishMotion });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
           attribute vec3 apertureOffset;
@@ -102,7 +101,6 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
           varying vec4 plateA, plateB;
           varying vec3 plateRayA, plateRayB, plateNormal;
           varying vec2 brushCoordinates;
-          ${spectralUniforms}${thinFilm}
           float brushNoise(float x) {
             float lane = floor(x);
             float fraction = smoothstep(0.0, 1.0, fract(x));
@@ -140,30 +138,10 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
           float weightB = projectionWeight.x * b.a;
           float coverage = weightA + weightB;
           vec3 projectedRadiance = (a.rgb * weightA + b.rgb * weightB) / max(.001, coverage);
-          float silver = dot(projectedRadiance, vec3(.2126, .7152, .0722));
           float edge = 1.0 - abs(dot(normalize(vViewPosition), normal));
-          float reflection = sin(along * 11.0 - across * 3.0 + finishMotion.y * .42);
-          float movingCard = .49 + .23 * sin(finishMotion.y * .22 + .43) + .16 * finishMotion.w;
-          float cardDistance = (along - movingCard + across * .12) / .24;
-          float sweep = finishMotion.x * (.12 * exp(-cardDistance * cardDistance) - .044 + .019 * reflection);
-          // Carry the brush through the photographed light as well as the live specular lobe.
-          float cardOffset = (across - .30 - .045 * reflection) / .24;
-          float card = exp(-cardOffset * cardOffset);
-          silver *= (.98 - .11 * smoothstep(.17, .76, silver))
-            * (1.0 + groove * .49 + .043 * card + sweep);
-          silver += .023 * smoothstep(.54, .95, edge) * smoothstep(.028, .22, silver);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(silver), coverage * projectionWeight.y * .88);
-          float facing = 1.0 - edge;
-          float filmWidth = 313.0 + 86.0*sin(along*7.4 + across*3.1 + finishMotion.w*.34);
-          vec3 reflected = spectralFilm(facing, filmWidth, finishMotion.y*.30 + along*2.0, chromaBody, chromaEdge, chromaLight);
-          float colorLight = dot(reflected, vec3(.2126,.7152,.0722));
-          float brightMetal = dot(gl_FragColor.rgb, vec3(.2126,.7152,.0722));
-          float reflectWindow = smoothstep(.034,.17,brightMetal) * (1.0-smoothstep(.54,.87,brightMetal));
-          float grazingCard = smoothstep(.25,.84,edge) * (.48 + .52*card);
-          gl_FragColor.rgb += (reflected - colorLight) * reflectWindow * (.24 + .76*grazingCard)
-            * chromaMotion.y * ${(1.46*cosmicControls.reflection).toFixed(4)};
-          float crease = (1.0 - smoothstep(.027, .12, abs(across - .81))) * (1.0 - smoothstep(.06, .31, silver));
-          gl_FragColor.rgb *= 1.0 - .12 * crease;
+          // The paired plates contribute light only where they reproject onto the actual foil.
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, projectedRadiance*(.96+.22*groove),
+            coverage * projectionWeight.y * .66);
           float unveiling = smoothstep(-.12, .20, 1.38 * finishMotion.z - .23 - along * .60 - across * .15);
           float gathering = smoothstep(-.48, .04, 1.38 * finishMotion.z - .28 - along * .72);
           gl_FragColor.rgb *= .099 + .872 * unveiling + .029 * edge * gathering;

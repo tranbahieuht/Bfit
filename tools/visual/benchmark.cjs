@@ -18,7 +18,8 @@ const worldReady = (page) => page.waitForSelector('.journey-ui[data-engine=live]
 
 function instrument() {
   try { sessionStorage.setItem('bfit-cinematic-opening','1'); } catch {}
-  const state = { frames:[], gpu:[], input:[], long:[], live:null, lcp:null, running:false, gpuSupported:false };
+  const state = { frames:[], gpu:[], input:[], long:[], live:null, lcp:null, running:false, gpuSupported:false,
+    textureBytes:0, texturePeakBytes:0, shaderSubmissions:[] };
   window.__bfitProfile = state;
   const now = () => performance.now();
   for (const [type, report] of [
@@ -47,6 +48,43 @@ function instrument() {
   function include(gl) {
     if (!renderers.has(gl) && gl.canvas instanceof HTMLCanvasElement) renderers.add(gl);
     return renderers.has(gl);
+  }
+  // Estimate the backing bytes of 2D allocations. The canvas, depth buffers and driver overhead are outside this count.
+  const allocations=new Map();
+  const sizes=new Map([[0x8229,1],[0x822b,2],[0x8051,3],[0x8058,4],[0x8c43,4],
+    [0x881a,8],[0x8814,16],[0x822d,2],[0x822f,4],[0x8c3a,4],[0x8c3d,4],[0x1908,4],[0x1907,3]]);
+  const storage=proto.texStorage2D;
+  proto.texStorage2D=function(target,levels,format,width,height){
+    const result=storage.call(this,target,levels,format,width,height);
+    const bytesPerPixel=sizes.get(format);
+    if(target===this.TEXTURE_2D && bytesPerPixel && include(this)){
+      const texture=this.getParameter(this.TEXTURE_BINDING_2D);
+      if(texture){
+        let bytes=0;
+        for(let level=0;level<levels;level++){
+          bytes+=Math.max(1,width>>level)*Math.max(1,height>>level)*bytesPerPixel;
+        }
+        state.textureBytes+=bytes-(allocations.get(texture)??0);
+        allocations.set(texture,bytes);
+        state.texturePeakBytes=Math.max(state.texturePeakBytes,state.textureBytes);
+      }
+    }
+    return result;
+  };
+  const deleteTexture=proto.deleteTexture;
+  proto.deleteTexture=function(texture){
+    state.textureBytes-=allocations.get(texture)??0;
+    allocations.delete(texture);
+    return deleteTexture.call(this,texture);
+  };
+  for(const method of ['compileShader','linkProgram']){
+    const original=proto[method];
+    proto[method]=function(shader){
+      const start=now();
+      const result=original.call(this,shader);
+      if(include(this))state.shaderSubmissions.push({method,at:start,cpu:now()-start});
+      return result;
+    };
   }
   for(const [name, countSlot, instanceSlot] of [
     ['drawElements',1],['drawArrays',2],['drawElementsInstanced',1,4],['drawArraysInstanced',2,3],
@@ -123,7 +161,8 @@ function summary(data){
     renderCallbackCpuMs:sample(data.frames.map(frame=>frame.cpu)),gpuElapsedMs:sample(data.gpu),gpuSamples:data.gpu.length,
     gpuTimerSupported:data.gpuSupported,scrollEventToRenderMs:sample(data.input),drawCalls:sample(data.frames.map(frame=>frame.draws)),
     triangles:sample(data.frames.map(frame=>frame.tris)),longTasks:data.long.length,
-    qualityModes:[...new Set(data.frames.map(f=>f.quality).filter(Boolean))],jsHeapUsedBytes:data.heap};
+    qualityModes:[...new Set(data.frames.map(f=>f.quality).filter(Boolean))],jsHeapUsedBytes:data.heap,
+    textureStorage2DEstimateBytes:data.textureBytes,textureStorage2DPeakBytes:data.texturePeakBytes};
 }
 async function load(page, reload=false){
   if(reload)await page.reload({waitUntil:'domcontentloaded'});
@@ -152,7 +191,7 @@ async function position(page, progress) {
     const bottom=next?document.querySelector('#'+next[0]).offsetTop:document.documentElement.scrollHeight-innerHeight;
     scrollTo({top:top+(bottom-top)*(progress-chapters[i][1])/((next?.[1]??1)-chapters[i][1]),behavior:'instant'});
   },{chapters,progress});
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(540);
 }
 
 async function run(page, duration, reverse=false, idle=false) {
@@ -183,7 +222,7 @@ async function run(page, duration, reverse=false, idle=false) {
     }
     state.running=false;
     return {frames:state.frames,gpu:state.gpu,input:state.input,long:state.long,gpuSupported:state.gpuSupported,
-      heap:performance.memory?.usedJSHeapSize??null};
+      heap:performance.memory?.usedJSHeapSize??null,textureBytes:state.textureBytes,texturePeakBytes:state.texturePeakBytes};
   },{duration,reverse,idle,chapters});
   return summary(data);
 }
@@ -241,13 +280,20 @@ async function main(){
     const idle=await run(page,1800,false,true);
     const forward=await run(page,10500);
     const reverse=await run(page,7550,true);
+    const pipeline=await page.evaluate(()=>({
+      measured:performance.getEntriesByType('measure').filter(e=>e.name.startsWith('bfit:'))
+        .map(({name,startTime,duration})=>({name,startTime,duration})),
+      shaderSubmissions:window.__bfitProfile.shaderSubmissions,
+      universeTransfers:performance.getEntriesByType('resource').filter(e=>/\/cgi\/universe\//.test(e.name))
+        .map(({name,transferSize,encodedBodySize,duration})=>({name,transferSize,encodedBodySize,duration})),
+    }));
     for(const [label,point] of views){
       await position(page,point);
       await page.screenshot({path:path.join(folder,name+'-'+label+'.png')});
     }
     const final=await page.evaluate(()=>({fonts:document.fonts.status,width:document.documentElement.scrollWidth}));
     assert.equal(final.width,width);
-    results.profiles[name]={viewport:[width,height],gpu,cold,warm,idle,forward,reverse,errors};
+    results.profiles[name]={viewport:[width,height],gpu,cold,warm,idle,forward,reverse,pipeline,errors};
     assert.deepEqual(errors,[]);
     await context.close();
     console.log(name,JSON.stringify({gpu,idle:idle.renderIntervalMs,forward:forward.renderIntervalMs,reverse:reverse.renderIntervalMs}));
