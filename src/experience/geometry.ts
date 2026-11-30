@@ -8,7 +8,7 @@ type Point = [number, number];
 type Edge = [Point, Point, Point, Point];
 type Size = number | ((fraction: number) => number);
 
-function surface(count: number, sides: number, wrap: boolean, sample: (t: number, angle: number) => Vector3) {
+function surface(count: number, sides: number, wrap: boolean, sample: (t: number, angle: number) => Vector3, seamShift = 0) {
   const vertices: number[] = [];
   const indices: number[] = [];
   const bands = wrap ? count : count + 1;
@@ -19,8 +19,10 @@ function surface(count: number, sides: number, wrap: boolean, sample: (t: number
       if (i === count) continue;
       const next = (i + 1) % bands;
       const edge = (side + 1) % sides;
-      indices.push(i * sides + side, i * sides + edge, next * sides + side,
-        i * sides + edge, next * sides + edge, next * sides + side);
+      const shift = next === 0 ? seamShift : 0;
+      const nextSide = next * sides + (side + shift) % sides;
+      const nextEdge = next * sides + (edge + shift) % sides;
+      indices.push(i * sides + side, i * sides + edge, nextSide, i * sides + edge, nextEdge, nextSide);
     }
   }
   const geometry = new BufferGeometry();
@@ -55,6 +57,20 @@ export function foilRibbon(curve: Curve<Vector3>, count: number, sides: number, 
       .addScaledVector(frame.normals[i], a * Math.cos(turn) - b * Math.sin(turn))
       .addScaledVector(frame.binormals[i], a * Math.sin(turn) + b * Math.cos(turn));
   });
+}
+
+export function moebiusRibbon(curve: Curve<Vector3>, count: number, sides: number, width: (t: number) => number) {
+  const perimeter = sides + sides % 2;
+  const frame = curve.computeFrenetFrames(count, true);
+  return surface(count, perimeter, true, (t, angle) => {
+    const i = Math.round(t * count);
+    const roll = t * Math.PI + .34 * Math.sin(TAU * t);
+    const span = width(t);
+    const across = .5 * span * Math.cos(angle);
+    const thickness = span * .088 * Math.sign(Math.sin(angle)) * Math.abs(Math.sin(angle)) ** .64;
+    return curve.getPointAt(t).addScaledVector(frame.normals[i], across * Math.cos(roll) - thickness * Math.sin(roll))
+      .addScaledVector(frame.binormals[i], across * Math.sin(roll) + thickness * Math.cos(roll));
+  }, perimeter / 2);
 }
 
 class ParametricCurve extends Curve<Vector3> {
@@ -273,8 +289,8 @@ export function timelinePoint(t: number) {
   const angle = TAU * t;
   const x = Math.sin(angle);
   const y = Math.cos(angle);
-  return v(1.55 + 2.60 * x, .08 + .72 * y + .27 * Math.sin(2 * angle - .46) + .43 * x,
-    -45.7 + .94 * y + .40 * Math.sin(2 * angle + .17));
+  return v(1.55 + 3.05 * x / (1 + .17 * y*y), .08 + 2.35 * x*y / (1 + .52 * y*y) + .31 * x + .13 * y,
+    -45.7 + 1.51 * y + .37 * Math.sin(2 * angle + .17));
 }
 
 export function infinityPoint(t: number) {

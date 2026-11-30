@@ -40,6 +40,7 @@ ul, ol { margin: 0; padding: 0; }
 [data-engine="live"] .visual-world canvas { opacity: 1; }
 .world-shade { position: absolute; inset: 0;
   background:
+    radial-gradient(ellipse at 83% 78%, rgb(8 8 8 / calc(var(--body-shade, 0) * .58)), transparent 45%),
     linear-gradient(0deg, rgb(8 8 8 / var(--body-shade, 0)), transparent 49%),
     radial-gradient(ellipse at 56% 43%, transparent 39%, #04040565 100%); }
 .world-shade::before, .world-shade::after { content: ''; position: absolute; inset: 0; }
@@ -110,6 +111,18 @@ body:has([data-engine="live"]) :is(.chapter-art img, .bana-still) { display: non
 .journey-ui[data-engine="live"] ~ main .type-mask {
   clip-path: inset(0 0 calc((1 - var(--arrival, 1)) * 38%) 0);
   transform: translateY(calc((1 - var(--arrival, 1)) * 24px));
+}
+.journey-ui[data-engine="live"] ~ main .mind .type-mask {
+  clip-path: inset(0 calc((1 - var(--arrival, 1)) * 32%) 0 0);
+  transform: translateX(calc((1 - var(--arrival, 1)) * -17px));
+}
+.journey-ui[data-engine="live"] ~ main .time .type-mask {
+  clip-path: inset(0 0 calc((1 - var(--arrival, 1)) * 30%) calc((1 - var(--arrival, 1)) * 18%));
+  transform: translate(calc((1 - var(--arrival, 1)) * 22px), calc((1 - var(--arrival, 1)) * 11px));
+}
+.journey-ui[data-engine="live"] ~ main .bana .type-mask {
+  clip-path: inset(0 0 calc((1 - var(--arrival, 1)) * 52%) 0);
+  transform: translateY(calc((1 - var(--arrival, 1)) * 15px));
 }
 .mind .display { letter-spacing: calc(-.067em - .023em * var(--phase)); }
 .time .display { transform: translateY(calc(15px * var(--phase))) rotate(calc(-2deg * var(--phase))); transform-origin: left; }

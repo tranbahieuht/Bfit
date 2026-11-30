@@ -1,8 +1,9 @@
 import {
-  BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Matrix3, Mesh, PlaneGeometry, Points, ShaderMaterial,
-  Vector2, Vector3, type PerspectiveCamera,
+  BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, Points, ShaderMaterial, Vector2, Vector3,
 } from 'three';
 import { randomSequence, TAU } from './geometry';
+import { ease } from './camera';
+import { cosmicControls, type CosmicQuality } from './cosmic-controls';
 
 type Orbit = {
   depth: number;
@@ -79,7 +80,8 @@ function foldGeometry() {
 function foldedSpace() {
   const material = new ShaderMaterial({
     transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true,
-    uniforms: { presence: { value: 0 }, time: { value: 0 }, pointer: { value: new Vector2() } },
+    uniforms: { presence: { value: 0 }, time: { value: 0 }, pointer: { value: new Vector2() },
+      complexity: { value: 1 } },
     vertexShader: /* glsl */`
       attribute vec4 fold;
       uniform float time;
@@ -99,7 +101,7 @@ function foldedSpace() {
         gl_Position = projectionMatrix * eye;
       }`,
     fragmentShader: /* glsl */`
-      uniform float presence, time;
+      uniform float presence, time, complexity;
       varying vec4 surface;
       varying vec3 eyePoint;
       float bell(float x) { return exp(-x*x); }
@@ -110,18 +112,19 @@ function foldedSpace() {
         float shade = .42 + .58 * wing;
         float falloff = smoothstep(.0, .28, across) * (1.0 - smoothstep(.72, 1.0, across));
         float distance = -eyePoint.z;
-        float depth = 1.0 - .52 * smoothstep(14.0, 43.0, distance);
+        float depth = smoothstep(1.2, 4.2, distance) * (1.0 - .63 * smoothstep(14.0, 43.0, distance));
         float silver = .34;
         float coverage = .13 * (.34 + .66 * wing);
         if (surface.w > .5) {
           vec3 inward = normalize(cross(dFdx(eyePoint), dFdy(eyePoint)));
           float grazing = 1.0 - abs(dot(inward, normalize(eyePoint)));
-          float crest = .47 + .12 * sin(phase + time * .09);
-          float lip = bell((across - crest) / .18);
-          float bank = bell((across - crest - .18) / .26);
-          silver = mix(.19, .51, lip * (.71 + .29 * grazing));
-          coverage = (.049 * bank + .19 * lip * shade) * (.68 + .32 * sin(phase + .66));
-        }
+          float crest = .43 + .15 * sin(phase + time * .11);
+          float lip = bell((across - crest) / .155);
+          float bank = bell((across - crest - .20) / .27);
+          float winding = .83 + .17 * cos(phase * 3.0 - time * .19);
+          silver = mix(.105, .60, lip * (.68 + .32 * grazing));
+          coverage = (.069 * bank + .27 * lip * shade) * winding * (.68 + .32 * sin(phase + .66));
+        } else coverage *= complexity;
         gl_FragColor = vec4(vec3(silver), falloff * coverage * depth * surface.z * presence);
         #include <colorspace_fragment>
       }`,
@@ -131,151 +134,131 @@ function foldedSpace() {
   return mesh;
 }
 
-function layeredHaze() {
-  const material = new ShaderMaterial({
-    transparent: true, depthWrite: false,
-    uniforms: {
-      viewBasis: { value: new Matrix3() }, eye: { value: new Vector3() }, lens: { value: new Vector2() },
-      pointer: { value: new Vector2() }, presence: { value: 0 }, time: { value: 0 },
-    },
-    vertexShader: /* glsl */`
-      varying vec2 uvField;
-      void main() {
-        uvField = uv;
-        gl_Position = vec4(position.xy, 1.0, 1.0);
-      }`,
-    fragmentShader: /* glsl */`
-      uniform mat3 viewBasis;
-      uniform vec3 eye;
-      uniform vec2 lens, pointer;
-      uniform float presence, time;
-      varying vec2 uvField;
-      float bell(float x) { return exp(-x*x); }
-      float hash(vec2 p) {
-        vec3 q = fract(p.xyx * .1031);
-        q += dot(q, q.yzx + 33.33);
-        return fract((q.x + q.y) * q.z);
-      }
-      float mist(vec2 p) {
-        vec2 cell = floor(p);
-        vec2 f = smoothstep(0.0, 1.0, fract(p));
-        float a = mix(hash(cell), hash(cell + vec2(1.0, 0.0)), f.x);
-        float b = mix(hash(cell + vec2(0.0, 1.0)), hash(cell + vec2(1.0, 1.0)), f.x);
-        return mix(a, b, f.y);
-      }
-      vec2 throughPlane(vec3 ray, float z) {
-        return eye.xy + ray.xy * ((z - eye.z) / min(-.06, ray.z));
-      }
-      float oval(vec2 p, vec2 center, vec2 scale) {
-        vec2 q = (p - center) * scale;
-        return exp(-dot(q,q));
-      }
-      void main() {
-        vec3 ray = viewBasis * vec3((uvField * 2.0 - 1.0) * lens, -1.0);
-        vec2 near = throughPlane(ray, -4.0) / vec2(4.25, 2.85) - pointer * .031;
-        vec2 middle = throughPlane(ray, -15.0) / vec2(7.4, 4.85) - pointer * .018;
-        vec2 far = throughPlane(ray, -30.0) / vec2(10.5, 6.9) - pointer * .008;
-        float breath = sin(time * .109) * .057;
-        float veil = .63 + .26 * mist(far * vec2(2.7, 4.1) + vec2(.44, time * .017));
-        veil += .11 * mist(middle * vec2(5.1, 7.0) - vec2(time * .013, 1.74));
+const locations = [
+  // World translation, scale, bank, influence window, strength.
+  { xyz: [0, .06, 0], scale: 1, bank: -.06, range: [-.02, 0, .061, .144], light: 1.0 },
+  { xyz: [.93, -.17, -18.5], scale: .69, bank: .46, range: [.049,.111,.220,.321], light: .63 },
+  { xyz: [-.53, .57, -31.4], scale: .83, bank: -.55, range: [.213,.296,.393,.492], light: .78 },
+  { xyz: [1.55, .17, -45.7], scale: .90, bank: .22, range: [.354,.439,.536,.634], light: 1.22 },
+  { xyz: [1.14, .14, -57.9], scale: .73, bank: -.57, range: [.515,.603,.691,.777], light: .87 },
+  { xyz: [1.02, -.07, -77.0], scale: .86, bank: .15, range: [.704,.794,.857,.915], light: .67 },
+  { xyz: [1.61, .02, -90.6], scale: .94, bank: -.17, range: [.816,.899,.948,.992], light: 1.09 },
+] as const;
 
-        float center = .106 * oval(near, vec2(.11, .02), vec2(1.67, 1.45));
-        float well = .089 * oval(far, vec2(-.38, .16), vec2(1.02, 1.73));
-        float furrow = middle.y - .32 * middle.x - .25 * sin(middle.x * 2.87 + .31 + breath);
-        float reflected = .081 * bell(furrow / .27) * bell((middle.x - .23) * 1.12);
-        float returnVeil = .052 * bell((far.y + .37 + .22 * cos(3.0 * far.x + breath)) / .30)
-          * bell((far.x + .34) * 1.26);
-        float outerFade = 1.0 - .51 * smoothstep(.29, 1.15, length((uvField - .5) * vec2(1.66, 1.9)));
-        float grain = (hash(gl_FragCoord.xy) - .5) * .004;
-        float luminance = (.89 + breath) * (center + well + (reflected + returnVeil) * veil);
-        gl_FragColor = vec4(vec3(.42), max(0.0, luminance + grain) * outerFade * presence);
-        #include <colorspace_fragment>
-      }`,
-  });
-  // The far-plane pass fills only the pixels behind opaque sculpture.
-  const mesh = new Mesh(new PlaneGeometry(2, 2), material);
-  mesh.frustumCulled = false;
-  mesh.renderOrder = -10;
-  return mesh;
-}
-
-function quietDust(count: number) {
+function dustField() {
   const roll = randomSequence(1829);
-  const positions: number[] = [];
+  const position: number[] = [];
   const seeds: number[] = [];
-  const point = new Vector3();
-  for (let i = 0; i < count; i++) {
-    const orbit = i % 3 === 0 ? nearer : distant;
-    infinityPoint(orbit, roll() * TAU, .79 + .53 * roll(), point);
-    positions.push(point.x + (roll() - .5) * 3.8, point.y + (roll() - .5) * 3.9, point.z + 4.6 * (roll() - .5));
-    seeds.push(roll(), roll());
+  // Interleave each bank so all regions keep coverage when the draw range is reduced.
+  for (let i = 0; i < cosmicControls.dustPerBank; i++) {
+    for (let j = 0; j < 10; j++) {
+      const theta = roll() * TAU;
+      const density = .67 + .98 * roll();
+      const depth = j === 0 ? 1.4 - 10.6 * roll() : -10.5 * j - 6.8 * roll();
+      const radius = j === 0 && i % 4 === 0 ? 1.7 : 4.6;
+      position.push(Math.cos(theta) * density * radius + .6 * Math.sin(j * 2.2),
+        Math.sin(theta) * density * 2.12 + .37 * Math.cos(j * 1.9), depth);
+      seeds.push(roll(), roll());
+    }
   }
 
   const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
   geometry.setAttribute('seed', new Float32BufferAttribute(seeds, 2));
   const material = new ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: { presence: { value: 0 }, time: { value: 0 }, ratio: { value: 1 }, pointer: { value: new Vector2() } },
+    uniforms: { presence: { value: 0 }, time: { value: 0 }, ratio: { value: 1 }, pointer: { value: new Vector2() },
+      speed: { value: cosmicControls.dustSpeed } },
     vertexShader: /* glsl */`
       attribute vec2 seed;
-      uniform float time, ratio;
+      uniform float time, ratio, speed;
       uniform vec2 pointer;
-      varying float light;
+      varying float light, focus;
       void main() {
         vec3 p = position;
-        float phase = seed.x * 6.283 + time * (.084 + .053 * seed.y);
-        p.xy += vec2(cos(phase) * .36, sin(phase * .73 + seed.y * 5.0) * .24);
-        float depth = smoothstep(8.0, 30.0, -p.z);
-        p.xy += pointer * (.31 - .15 * depth);
+        float phase = seed.x * 6.283 + time * speed * (.62 + .89 * seed.y);
+        p.x += .37 * cos(phase) + .19 * sin(p.z * .31 + time * speed * .72);
+        p.y += .19 * sin(phase * .76 + p.x * .27) + .13 * cos(p.x * .51 + p.z * .33);
+        p.z += .45 * sin(phase + .5);
         vec4 eye = modelViewMatrix * vec4(p, 1.0);
-        light = (.042 + .136 * seed.y * seed.y) * (1.0 - .53 * depth);
-        gl_PointSize = max(1.0, ratio * (1.6 + .92 * seed.x) * (1.0 - .18 * depth));
+        float depth = -eye.z;
+        p.xy += pointer * (.20 - .15 * smoothstep(2.0, 30.0, depth));
+        eye = modelViewMatrix * vec4(p, 1.0);
+        float near = 1.0 - smoothstep(3.5, 10.0, depth);
+        float focusDistance = (depth - 11.0) * .085;
+        focus = exp(-focusDistance * focusDistance);
+        light = (.085 + .20 * seed.y * seed.y) * smoothstep(1.6, 6.5, depth)
+          * (1.0 - smoothstep(19.0, 40.0, depth)) * (.68 + .32 * focus);
+        gl_PointSize = max(1.0, ratio * (1.35 + 1.27 * seed.x + 1.6 * near));
         gl_Position = projectionMatrix * eye;
       }`,
     fragmentShader: /* glsl */`
       uniform float presence;
-      varying float light;
+      varying float light, focus;
       void main() {
         vec2 q = (gl_PointCoord - .5) * 2.0;
-        float softness = exp(-4.1 * dot(q,q)) * (1.0 - smoothstep(.35, 1.0, length(q)));
-        gl_FragColor = vec4(vec3(.54), softness * presence * light);
+        float softness = exp(-(4.6 - 1.6*focus) * dot(q,q)) * (1.0 - smoothstep(.31, 1.0, length(q)));
+        gl_FragColor = vec4(vec3(.52), softness * presence * light);
         #include <colorspace_fragment>
       }`,
   });
   return new Points(geometry, material);
 }
 
-export function infinityBackground(count: number) {
-  const haze = layeredHaze();
-  const ribbons = foldedSpace();
-  const dust = quietDust(count);
-  const group = new Group().add(haze, ribbons, dust);
+export function cosmicField() {
+  const template = foldedSpace();
+  const dust = dustField();
+  const group = new Group().add(dust);
+  const uniforms = template.material.uniforms;
+  const stations = locations.map((location, index) => {
+    const mesh = index === 0 ? template : new Mesh(template.geometry, template.material);
+    const station = { mesh, location, light: 0 };
+    mesh.renderOrder = template.renderOrder;
+    const [x, y, z] = location.xyz;
+    mesh.position.set(x, y, z);
+    mesh.onBeforeRender = () => {
+      uniforms.presence.value = station.light;
+      mesh.material.uniformsNeedUpdate = true;
+    };
+    group.add(mesh);
+    return station;
+  });
+  let portraitWidth = 1;
 
   return {
     group,
-    resize(aspect: number, ratio: number) {
-      const width = Math.min(1, .35 + .63 * aspect);
-      ribbons.scale.x = dust.scale.x = width;
+    resize(aspect: number, ratio: number, mode: CosmicQuality) {
+      portraitWidth = Math.min(1, .37 + .63 * aspect);
       dust.material.uniforms.ratio.value = Math.min(ratio, 1.8);
+      dust.geometry.setDrawRange(0, Math.round(cosmicControls.dustPerBank * mode.dust) * 10);
+      uniforms.complexity.value = mode.secondary;
     },
-    update(time: number, x: number, y: number, presence: number, camera: PerspectiveCamera) {
-      group.visible = presence > .002;
-      if (!group.visible) return;
-      camera.updateMatrixWorld();
-      const lens = camera.projectionMatrix.elements;
-      haze.material.uniforms.eye.value.copy(camera.position);
-      haze.material.uniforms.viewBasis.value.setFromMatrix4(camera.matrixWorld);
-      haze.material.uniforms.lens.value.set(1 / lens[0], 1 / lens[5]);
-      for (const mesh of [haze, ribbons, dust]) {
-        mesh.material.uniforms.presence.value = presence;
-        mesh.material.uniforms.time.value = time;
-        mesh.material.uniforms.pointer.value.set(x, -y);
+    update(t: number, progress: number, x: number, y: number, entrance: number) {
+      uniforms.time.value = t;
+      uniforms.pointer.value.set(x, -y);
+      for (let i = 0; i < stations.length; i++) {
+        const station = stations[i];
+        const { mesh, location } = station;
+        const [start, into, out, end] = location.range;
+        station.light = entrance * location.light * ease(start, into, progress) * (1 - ease(out, end, progress));
+        mesh.visible = station.light > .006;
+        if (!mesh.visible) continue;
+        mesh.scale.set(location.scale * portraitWidth, location.scale, location.scale);
+        mesh.rotation.z = location.bank + .037 * Math.sin(t * (.085 + i * .013) + i * 1.98);
       }
+      const dustLight = entrance * (1 - .88 * ease(.927, .973, progress));
+      dust.visible = dustLight > .002;
+      dust.material.uniforms.presence.value = dustLight;
+      dust.material.uniforms.time.value = t;
+      dust.material.uniforms.pointer.value.set(x, -y);
     },
     dispose() {
-      haze.material.dispose();
-      ribbons.material.dispose();
+      // Remove the shared geometries from the general world traversal before disposing them once.
+      group.removeFromParent();
+      template.geometry.dispose();
+      template.material.dispose();
+      dust.geometry.dispose();
+      dust.material.dispose();
     },
   };
 }

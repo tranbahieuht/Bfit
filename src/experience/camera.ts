@@ -20,10 +20,10 @@ const keys: Key[] = [
   [.28,  [1.03,.10,-20.14], [.05,.05,-27.8], 51],
   [.343, [.75,.13,-25], [-.49,.18,-31.4], 51],
   [.401, [1.49,.01,-33.45], [-.35,.10,-41.5], 50],
-  [.44,  [.91,.43,-39.5], [.58,.07,-45.5], 48],
-  [.485, [1.14,.09,-41.7], [1.12,.16,-45.6], 47],
-  [.523, [3.08,.87,-43.45], [1.3,.12,-45.5], 51],
-  [.55,  [3.82,.14,-45.06], [1.48,-.10,-46.1], 54],
+  [.44,  [.92,.44,-39.6], [.94,.12,-45.4], 53],
+  [.485, [1.18,.24,-41.35], [1.23,.18,-45.7], 49],
+  [.523, [2.84,.87,-43.16], [1.52,.23,-45.8], 51],
+  [.55,  [3.58,.39,-44.86], [1.58,-.10,-46.4], 54],
   [.575, [2.71,-.42,-46.78], [1.2,0,-52.8], 54],
   [.60,  [1.23,-.63,-51.92], [.98,.01,-58.45], 46],
   [.65,  [.15,-.18,-53.98], [.98,.07,-58.6], 43],
@@ -32,8 +32,8 @@ const keys: Key[] = [
   [.74,  [.32,.33,-61.8], [1.13,.10,-70.5], 50],
   [.809, [.47,-.38,-69.57], [1.51,.04,-79.2], 52],
   [.862, [.07,.18,-77.35], [1.04,.12,-90.05], 47],
-  [.88,  [1.09,.12,-88.27], [1.46,.03,-91.08], 48],
-  [.888, [1.45,.25,-87.28], [1.47,.03,-91.2], 48],
+  [.88,  [1.09,.12,-85.63], [1.46,.03,-91.08], 48],
+  [.888, [1.41,.22,-86.94], [1.47,.03,-91.2], 45],
   [.907, [.25,.06,-84.20], [.17,.03,-91.2], 39],
   [.928, [.16,.05,-83.78], [.14,.03,-91.2], 38],
   [.954, [.14,.04,-83.35], [.13,.03,-91.2], 38],
@@ -42,7 +42,7 @@ const keys: Key[] = [
 
 const eye = spline(...keys.map(([, point]) => v(...point)));
 const targets = spline(...keys.map(([, , point]) => v(...point)));
-const samples = 22;
+const samples = 44;
 const shotLengths = keys.slice(1).map((_, shot) => {
   const table = new Float64Array(samples + 1);
   let point = eye.getPoint(shot / (keys.length - 1));
@@ -54,6 +54,11 @@ const shotLengths = keys.slice(1).map((_, shot) => {
   return table;
 });
 const shotRates=shotLengths.map((table,i)=>table[samples]/(keys[i+1][0]-keys[i][0]));
+const lensRates = keys.slice(1).map((key, i) => (key[3] - keys[i][3]) / (key[0] - keys[i][0]));
+const lensTangents = keys.map((_, i) => {
+  const before = lensRates[i - 1] ?? 0, after = lensRates[i] ?? 0;
+  return before * after > 0 ? 2 * before * after / (before + after) : 0;
+});
 function atDistance(shot:number,u:number){
   const table=shotLengths[shot];
   const rate=shotRates[shot];
@@ -89,7 +94,7 @@ export function openingFrame(aspect: number, height: number) {
   // The still and the title in opening.css share this frame.
   return {
     center: Math.min(.405, Math.max(.37, .30 + .12 * aspect)),
-    width: Math.min(.94 * aspect, Math.min(.90, Math.max(.74, 1.4 - 275 / height))),
+    width: Math.min(.94 * aspect, Math.min(.92, Math.max(.74, 1.4 - 275 / height))),
   };
 }
 
@@ -117,6 +122,7 @@ export function placeCamera(
   const atReturn = ease(.888, .912, progress);
   const corePortrait = ease(.567, .623, progress) * (1 - ease(.700, .747, progress));
   const loopPortrait = ease(.800, .835, progress) * (1 - ease(.853, .885, progress));
+  const timePortrait = narrow ? ease(.418,.463,progress) * (1 - ease(.507,.559,progress)) : 0;
   const framing = Math.max(atOrigin, atReturn);
   camera.position.x += driftX * framing * .095;
   camera.position.y += driftY * framing * .062;
@@ -145,7 +151,6 @@ export function placeCamera(
   if (narrow) {
     const portraitFrame = heroFraming(camera.aspect);
     const portraitX = 1.52 * atReturn;
-    const holdLoop = ease(.423,.456,progress) * (1 - ease(.517,.551,progress));
     const liftCore = ease(.583,.611,progress) * (1 - ease(.668,.711,progress));
     const clearingNerves = ease(.363, .394, progress) * (1 - ease(.441, .464, progress));
     const clearingLoop = ease(.534, .550, progress) * (1 - ease(.576, .607, progress));
@@ -154,17 +159,19 @@ export function placeCamera(
     const followCoil = ease(.116, .148, progress) * (1 - ease(.282, .313, progress));
     camera.position.x += portraitX;
     camera.position.y += portraitY + interiorShift * followCoil;
-    camera.position.z += atOrigin * portraitFrame.extra + atReturn * 4.63 + 1.25 * holdLoop;
-    target.x += portraitX + .94 * holdLoop;
+    camera.position.z += atOrigin * portraitFrame.extra + atReturn * 4.63 + 2.85 * timePortrait;
+    target.x += portraitX + .49 * timePortrait;
     target.x -= .12 * corePortrait;
-    target.y += portraitY - .90 * liftCore;
+    target.y += portraitY - .90 * liftCore - .55 * timePortrait;
     if (!sculpture) target.x -= .35 * ease(.081,.101,progress) * (1 - ease(.123,.154,progress));
   }
   camera.position.z += (narrow ? 4.1 : .37) * loopPortrait;
   target.y = mix(target.y, .34, loopPortrait * (narrow ? .75 : .53));
   target.x = mix(target.x, 1.20, loopPortrait * (narrow ? .73 : .27));
-  let fov = mix(a[3], b[3], ease(0, 1, u)) + (narrow ? 4 * (1 - atOrigin) : 0)
-    + (narrow ? 3 : 1.5) * breathingRoom + (narrow ? 29 : 14) * corePortrait;
+  const lens = mix(a[3], b[3], ease(0, 1, u)) + ease(.075, .115, progress) * duration * u * (1 - u)
+    * ((1 - u) * lensTangents[i] - u * lensTangents[i + 1]);
+  let fov = lens + (narrow ? 4 * (1 - atOrigin) : 0)
+    + (narrow ? 3 : 1.5) * breathingRoom + (narrow ? 29 : 14) * corePortrait + 16 * timePortrait;
   if (viewportHeight && progress < .043) {
     const frame = openingFrame(camera.aspect, viewportHeight);
     const rest = heroFraming(camera.aspect);
@@ -184,7 +191,12 @@ export function placeCamera(
   view.setFromRotationMatrix(neutral);
   const plunge = ease(.033,.068,progress) * (1 - ease(.072,.127,progress));
   const loop = Math.sin(progress * 22) * ease(.44, .49, progress) * (1 - ease(.56, .62, progress));
-  up.set(-.27 * plunge + .13 * loop, 1, 0);
+  up.set(-.27 * plunge + .083 * loop, 1, 0);
+  if (Math.abs(up.x) < .0001) {
+    camera.quaternion.copy(view);
+    up.set(0, 1, 0);
+    return;
+  }
   neutral.lookAt(camera.position, target, up);
   overshoot.setFromRotationMatrix(neutral);
   camera.quaternion.copy(view).slerp(overshoot, narrow ? .22 : .48);

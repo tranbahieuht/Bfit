@@ -182,6 +182,12 @@ export function livingHelix(
         uniform vec3 helixMotion;
         varying float helixDepth;
         ${taper ? 'attribute vec3 _dna_center; uniform float dnaGrowth;' : ''}
+        mat2 torsion(float depth) {
+          float anchored = smoothstep(3.3,6.0,depth) * (1.0-smoothstep(16.8,20.4,depth));
+          float angle = .059 * anchored * helixMotion.x * sin(depth*.43 - helixMotion.z*.44 + .7);
+          float s = sin(angle), c = cos(angle);
+          return mat2(c,-s,s,c);
+        }
         vec2 foldedMotion(float z) {
           float depth = -z;
           float anchored = smoothstep(2.85, 5.7, depth) * (1.0 - smoothstep(16.5, 20.7, depth));
@@ -193,10 +199,13 @@ export function livingHelix(
         }`)
       .replace('#include <morphnormal_vertex>', `#include <morphnormal_vertex>
         vec2 bend = (foldedMotion(position.z + .04) - foldedMotion(position.z - .04)) * 12.5;
+        objectNormal.xy = torsion(-position.z) * objectNormal.xy;
         objectNormal.z -= dot(objectNormal.xy, bend);`)
       .replace('#include <morphtarget_vertex>', `#include <morphtarget_vertex>
         helixDepth = -transformed.z;
         ${taper ? 'transformed += _dna_center * (1.0 - smoothstep(0.0, .73, dnaGrowth - helixDepth));' : ''}
+        vec2 axis = vec2(.70, .04);
+        transformed.xy = axis + torsion(helixDepth) * (transformed.xy - axis);
         transformed.xy += foldedMotion(transformed.z);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -214,7 +223,7 @@ export function livingHelix(
         float contour = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
         float grazing = smoothstep(.27,.78,contour);
         outgoingLight *= 1.0 + crestWave * (.11 + .41 * grazing) * helixReflex;
-        outgoingLight += vec3(.53,.62,.71) * crestWave * grazing * (.045 * helixReflex);
+        outgoingLight += vec3(.62) * crestWave * grazing * (.061 * helixReflex);
         float form = smoothstep(0.0, .83, revealDistance);
         outgoingLight *= dnaLight * form;
         diffuseColor.a *= form;

@@ -36,7 +36,7 @@ export function advanceSpring(spring: Spring, target: number, dt: number, freque
   }
 }
 
-export const openingDuration = 2.52;
+export const openingDuration = 2.34;
 
 function cue(seconds: number, start: number, end: number) {
   const t = Math.min(1, Math.max(0, (seconds - start) / (end - start)));
@@ -50,14 +50,14 @@ function rise(seconds: number, start: number) {
 
 export function openingCues(seconds: number) {
   return {
-    studio: cue(seconds, 0, 1.10),
-    metal: cue(seconds, .18, 1.38),
-    neural: cue(seconds, .72, 1.72),
-    title: cue(seconds, 1.14, 1.95),
-    tagline: cue(seconds, 1.53, 2.09),
-    cta: cue(seconds, 1.76, 2.38),
-    taglineRise: rise(seconds, 1.48),
-    ctaRise: rise(seconds, 1.68),
+    studio: .57 + .43 * cue(seconds, 0, 1.02),
+    metal: cue(seconds, .14, 1.27),
+    neural: cue(seconds, .59, 1.54),
+    title: cue(seconds, .96, 1.73),
+    tagline: cue(seconds, 1.35, 1.92),
+    cta: cue(seconds, 1.47, 2.19),
+    taglineRise: rise(seconds, 1.28),
+    ctaRise: rise(seconds, 1.42),
   };
 }
 

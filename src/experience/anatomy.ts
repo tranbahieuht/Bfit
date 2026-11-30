@@ -92,11 +92,11 @@ export function connectivePassages(palette: Palette, quality: Quality) {
   const neural = growingMesh(group, entryBranches, neuralMetal, neuralReach, quality.detail);
 
   const exit = v(...station[4]);
-  const contact = timelinePoint(.034);
-  const seamGuide=timelinePoint(.012).add(v(0,0,.115));
+  const contact = timelinePoint(.041);
+  const seamGuide=timelinePoint(.011).add(v(0,0,.071));
   const central = spline(exit, v(-1.36,.43,-38.18), v(-.36,.54,-41.42), seamGuide,contact);
   const timeBranches: Branch[] = [{ path: central, from: .12, to: .965, foil: true,
-    width: (t) => .005 + (.033 + .30 * ease(.45,.88,t)) * (1-ease(.895,1,t)) }];
+    width: (t) => .003 + (.031 + .218 * ease(.38,.81,t)) * (1-ease(.84,1,t)) }];
   for (let i = 0; i < Math.round(quality.threads * .47); i++) {
     const angle = i * 2.39996;
     const r = .39 + (i % 4) * .24;
@@ -136,11 +136,11 @@ function sculptSoma(center: Vector3, size: number, orientation: Vector3[], seed:
   for (let i = 0; i < position.count; i++) {
     direction.fromBufferAttribute(position,i).normalize();
     let wells = 0;
-    for (const axis of orientation) wells += Math.pow(Math.max(0,direction.dot(axis)),15);
+    for (const axis of orientation) wells += Math.pow(Math.max(0,direction.dot(axis)),12);
     const { x,y,z } = direction;
-    const tissue = 1 + .059 * Math.sin(11*x + 6*y + z*3.5 + seed) * Math.cos(9*y - 7*z)
-      + .047 * Math.sin(18*z + 7*y) * Math.cos(8*x + z);
-    const radius = size * (tissue + .67 * wells);
+    const tissue = 1 + .043 * Math.sin(9*x + 5*y + z*3.5 + seed) * Math.cos(7*y - 6*z)
+      + .027 * Math.sin(14*z + 7*y) * Math.cos(8*x + z);
+    const radius = size * (tissue + .44 * wells);
     position.setXYZ(i,center.x + x*radius*1.06,center.y + y*radius*.83,center.z + z*radius*.94);
   }
   welded.computeVertexNormals();
@@ -160,10 +160,10 @@ export function neuralEnvironment(palette: Palette, quality: Quality) {
   const roots: BufferGeometry[] = [];
   const branches: BufferGeometry[] = [];
   const tangles: BufferGeometry[] = [];
-  const routes: { first: Curve<Vector3>; second: Curve<Vector3>; portion: number; phase: number }[] = [];
+  const routes: { first: Curve<Vector3>; second?: Curve<Vector3>; portion: number; phase: number }[] = [];
   const clock = { value: new Vector4() };
   const flesh = bendMaterial(microSurface(new MeshPhysicalMaterial({
-    color: 0x929295, roughness: .42, metalness: .64, envMapIntensity: .96, side: DoubleSide,
+    color: 0xa1a1a1, roughness: .40, metalness: .66, envMapIntensity: 1.03, side: DoubleSide,
     clearcoat: .16, clearcoatRoughness: .41,
   })), clock,'neural');
   const mantle = bendMaterial(palette.graphite.clone(),clock,'neural');
@@ -174,6 +174,7 @@ export function neuralEnvironment(palette: Palette, quality: Quality) {
   strandMaterial.emissiveIntensity = .14;
   strandMaterial.transparent = true;
   strandMaterial.depthWrite = false;
+  strandMaterial.forceSinglePass = true;
 
   for (const [i,point] of station.entries()) {
     const base = v(point[0],point[1],point[2]);
@@ -182,7 +183,8 @@ export function neuralEnvironment(palette: Palette, quality: Quality) {
       const angle = j * TAU / 5 + .31 * i + random() * .23;
       return v(Math.cos(angle),.88 * Math.sin(angle),.42*(random()-.48)).normalize();
     });
-    bodies.push(sculptSoma(base,size,axes,1.78*i,quality.detail >= 27 ? 4 : 3));
+    const sculptureDetail = i === 0 || i === 2 ? (quality.detail >= 27 ? 9 : 6) : (quality.detail >= 27 ? 6 : 4);
+    bodies.push(sculptSoma(base,size,axes,1.78*i,sculptureDetail));
     for (const [j,direction] of axes.entries()) {
       const start = base.clone().addScaledVector(direction,size*.82);
       const path = limb(start,direction,.92+random()*1.35,i+j*.7);
@@ -209,6 +211,7 @@ export function neuralEnvironment(palette: Palette, quality: Quality) {
       const axon = spline(base,base.clone().lerp(target,.32).add(v(i%2 ? .74 : -.66,.42,-.27)),
         base.clone().lerp(target,.68).add(v(i%2 ? -.24 : .33,-.34,-.58)),target);
       roots.push(ribbon(axon,54,9,(t)=>.012 + .052 * Math.cos(t*Math.PI)**6,(t)=>.009 + .033 * Math.cos(t*Math.PI)**6));
+      routes.push({first:axon,portion:1,phase:.17 + i*.141});
     }
   }
   const fringe = new Group();
@@ -224,13 +227,16 @@ export function neuralEnvironment(palette: Palette, quality: Quality) {
   const object = new Object3D();
   return {
     group,
-    update(t: number, p: number) {
+    update(t: number, p: number, detail: number) {
       clock.value.set(t,24.8+18.2*ease(.279,.442,p),.95,.062);
-      strandMaterial.opacity = ease(.247,.279,p)*(1-ease(.421,.472,p));
+      strandMaterial.opacity = detail * ease(.247,.279,p)*(1-ease(.421,.472,p));
       fringe.visible = strandMaterial.opacity > .003;
-      for(const [i,route] of routes.entries()){
-        const step=(t*.167+route.phase)%1;
-        if(step<.48) route.first.getPointAt(step/.48*route.portion,object.position);
+      sparks.count = Math.ceil(routes.length * detail);
+      for(let i=0;i<sparks.count;i++){
+        const route=routes[i];
+        const step=(t*(.118 + .027 * route.phase)+route.phase)%1;
+        if(!route.second) route.first.getPointAt(step,object.position);
+        else if(step<.48) route.first.getPointAt(step/.48*route.portion,object.position);
         else route.second.getPointAt((step-.48)/.52,object.position);
         const phase=object.position.z*.44-t*.57;
         object.position.x+=clock.value.w*.68*Math.sin(phase);

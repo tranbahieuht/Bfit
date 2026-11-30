@@ -1,5 +1,6 @@
 import {
-  Float32BufferAttribute, Group, Matrix3, Matrix4, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, Vector3,
+  Box3, BufferGeometry, Float32BufferAttribute, Group, Matrix3, Matrix4, Mesh, MeshPhysicalMaterial,
+  MeshStandardMaterial, Sphere, Vector3,
 } from 'three';
 import { basePath } from '../components/content';
 import { livingHelix, satin, type HelixMotion } from './materials';
@@ -69,11 +70,40 @@ export async function loadOpeningLogo(quality: OpeningQuality) {
   return ordered.map((mesh) => stageGeometry(mesh!));
 }
 
+function depthSlabs(source: BufferGeometry) {
+  const index = source.getIndex();
+  if (!index) return [source];
+  const position = source.getAttribute('position');
+  const triangles = new Map<number, number[]>();
+  for (let i = 0; i < index.count; i += 3) {
+    const a = index.getX(i), b = index.getX(i + 1), c = index.getX(i + 2);
+    const slab = Math.floor(-(position.getZ(a) + position.getZ(b) + position.getZ(c)) / 15.6);
+    let faces = triangles.get(slab);
+    if (!faces) triangles.set(slab, faces = []);
+    faces.push(a, b, c);
+  }
+  const slabs = [];
+  const point = new Vector3();
+  for (const faces of triangles.values()) {
+    const geometry = new BufferGeometry();
+    const bounds = new Box3();
+    for (const name of Object.keys(source.attributes)) geometry.setAttribute(name, source.getAttribute(name));
+    geometry.setIndex(faces);
+    for (const id of faces) bounds.expandByPoint(point.fromBufferAttribute(position, id));
+    geometry.boundingBox = bounds.expandByScalar(.32);
+    geometry.boundingSphere = bounds.getBoundingSphere(new Sphere());
+    slabs.push(geometry);
+  }
+  source.dispose();
+  return slabs;
+}
+
 export async function loadOpeningDNA(quality: OpeningQuality, motion: HelixMotion) {
   const meshes = await readModel(`dna-${quality}`);
   const originals = new Set(meshes.flatMap((mesh) => mesh.material));
   const group = new Group();
-  const parts: Mesh<Mesh['geometry'], MeshPhysicalMaterial>[] = [];
+  const parts: { mesh: Mesh<BufferGeometry, MeshPhysicalMaterial>; start: number; reach: { value: number } }[] = [];
+  const finishes = new Set<MeshPhysicalMaterial>();
   const light = { value: .50 };
   const growth = { value: 0 };
   const ligatureGrowth = { value: -5 };
@@ -93,20 +123,24 @@ export async function loadOpeningDNA(quality: OpeningQuality, motion: HelixMotio
       clearcoat: foil ? .08 : .06,
       clearcoatRoughness: .35,
       envMapIntensity: foil ? 1.46 : .78,
-      transparent: veil, depthWrite: !veil, opacity: veil ? .38 : 1,
+      transparent: veil, depthWrite: !veil, opacity: veil ? .38 : 1, forceSinglePass: veil,
     })), motion, .24, light, ligature ? ligatureGrowth : growth, !!geometry.getAttribute('_dna_center'));
-    const part = new Mesh(geometry, material);
-    parts.push(part);
-    group.add(part);
+    finishes.add(material);
+    for (const slab of depthSlabs(geometry)) {
+      const part = new Mesh(slab, material);
+      parts.push({ mesh: part, start: -(slab.boundingBox?.max.z ?? 0), reach: ligature ? ligatureGrowth : growth });
+      group.add(part);
+    }
   }
   originals.forEach((material) => material.dispose());
   return {
     group, light, growth, ligatureGrowth,
+    updateVisibility() {
+      for (const { mesh, start, reach } of parts) mesh.visible = reach.value + .07 >= start;
+    },
     dispose() {
-      for (const part of parts) {
-        part.geometry.dispose();
-        part.material.dispose();
-      }
+      for (const { mesh } of parts) mesh.geometry.dispose();
+      finishes.forEach((material) => material.dispose());
     },
   };
 }

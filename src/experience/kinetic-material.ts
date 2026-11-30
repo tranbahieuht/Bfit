@@ -77,7 +77,7 @@ export function microSurface(material: MeshPhysicalMaterial) {
         vec3 pore = tissuePoint * 47.0;
         float resolved = 1.0 - smoothstep(.20,1.27,length(fwidth(pore)));
         float film = (.60 * sin(pore.x + .6*sin(pore.z)) * cos(pore.y - .66*cos(pore.z))
-          + .24 * sin(pore.z*1.37+pore.y*.51) * cos(pore.x*1.56)) * .0028;
+          + .24 * sin(pore.z*1.37+pore.y*.51) * cos(pore.x*1.56)) * .0017;
         vec3 tissueDX = dFdx(-vViewPosition);
         vec3 tissueDY = dFdy(-vViewPosition);
         vec3 tissueX = cross(tissueDY, normal);

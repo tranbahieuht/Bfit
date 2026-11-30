@@ -50,6 +50,11 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
   const loader = new TextureLoader();
   let wanted: number[] = [];
   let ended = false;
+  let previousWindow = -2;
+  let previousProgress = NaN;
+  let revision = 0;
+  let shownRevision = -1;
+  let projected = false;
 
   const uniforms = [0, 1].map(() => ({
     filmA: { value: transparent as Texture }, filmB: { value: transparent as Texture },
@@ -119,7 +124,10 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
           roughnessFactor = clamp(roughnessFactor + .064 * (mill + satinGrain) - .047 * finish, .2, .65);`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           float groove = (.61 * mill + .39 * satinGrain) * (.70 + .30 * finish);
-          normal = normalize(normal + tbn[1] * groove * .047);`)
+          normal = normalize(normal + tbn[1] * groove * .047);
+          float closeGlancing = (1.0 - finishMotion.x) * smoothstep(.35, .93,
+            1.0 - abs(dot(normal, normalize(vViewPosition))));
+          roughnessFactor = min(.68, roughnessFactor + .12 * closeGlancing);`)
         .replace('#include <colorspace_fragment>', `
           {
           vec3 foilNormal = normalize(plateNormal) * (gl_FrontFacing ? 1.0 : -1.0);
@@ -146,7 +154,7 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
           gl_FragColor.rgb *= 1.0 - .12 * crease;
           float unveiling = smoothstep(-.12, .20, 1.38 * finishMotion.z - .23 - along * .60 - across * .15);
           float gathering = smoothstep(-.48, .04, 1.38 * finishMotion.z - .28 - along * .72);
-          gl_FragColor.rgb *= .023 + .94 * unveiling + .037 * edge * gathering;
+          gl_FragColor.rgb *= .099 + .872 * unveiling + .029 * edge * gathering;
           }
           #include <colorspace_fragment>`);
     };
@@ -164,6 +172,7 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
         else {
           texture.colorSpace = SRGBColorSpace;
           cache.set(index, texture);
+          revision++;
           invalidate();
         }
         if (!ended) fillQueue();
@@ -176,32 +185,50 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
   }
 
   function update(progress: number) {
+    if (previousProgress === progress && shownRevision === revision) return projected;
+    previousProgress = progress;
+    shownRevision = revision;
     const last = plates.length - 1;
     const edge = plates[last].progress;
     let low = 0;
     while (low < last - 1 && progress >= plates[low + 1].progress) low++;
     const high = low + 1;
     const keepNearOpening = progress <= edge + .012;
-    const desired = keepNearOpening ? [low, high, low - 1, high + 1, 0] : cache.has(0) ? [0] : [];
-    wanted = [...new Set(desired.filter((index) => index >= 0 && index <= last))].slice(0, cacheSize);
-    for (const [index, texture] of cache) {
-      if (wanted.includes(index)) continue;
-      cache.delete(index);
-      texture.dispose();
+    const window = keepNearOpening ? low : -1;
+    if (window !== previousWindow) {
+      previousWindow = window;
+      const desired = keepNearOpening ? [low, high, low - 1, high + 1, 0] : cache.has(0) ? [0] : [];
+      wanted = [...new Set(desired.filter((index) => index >= 0 && index <= last))].slice(0, cacheSize);
+      for (const [index, texture] of cache) {
+        if (wanted.includes(index)) continue;
+        cache.delete(index);
+        texture.dispose();
+      }
+      fillQueue();
     }
-    fillQueue();
-    const between = Math.min(1, Math.max(0, (progress - plates[low].progress) / (plates[high].progress - plates[low].progress)));
-    const frameA = cache.has(low) ? low : high;
-    const frameB = cache.has(high) ? high : low;
-    const hasFrame = progress <= edge + .002 && (cache.has(low) || cache.has(high));
+    let frameA = cache.has(low) ? low : cache.has(high) ? high : -1;
+    if (frameA < 0 && progress < edge + .002) {
+      for (const index of cache.keys()) {
+        if (Math.abs(progress - plates[index].progress) < .008 && (frameA < 0
+          || Math.abs(progress - plates[index].progress) < Math.abs(progress - plates[frameA].progress))) frameA = index;
+      }
+    }
+    const frameB = cache.has(high) ? high : frameA;
+    const a = plates[frameA], b = plates[frameB];
+    const between = a && b && frameA !== frameB
+      ? Math.min(1, Math.max(0, (progress - a.progress) / (b.progress - a.progress))) : 0;
+    const end = Math.min(1, Math.max(0, (edge + .002 - progress) / .005));
+    const drift = a ? Math.min(Math.abs(progress - a.progress), Math.abs(progress - b.progress)) : 1;
+    const alignment = 1 - Math.min(1, Math.max(0, (drift - .004) / .005));
+    const coverage = a ? end * alignment : 0;
+    projected = coverage > .002;
     for (let part = 0; part < uniforms.length; part++) {
       const entry = uniforms[part];
-      entry.projectionWeight.value.set(between, hasFrame ? 1 : 0);
-      if (!hasFrame) {
+      entry.projectionWeight.value.set(between, coverage);
+      if (!projected) {
         entry.filmA.value = entry.filmB.value = transparent;
         continue;
       }
-      const a = plates[frameA], b = plates[frameB];
       entry.filmA.value = cache.get(frameA) ?? transparent;
       entry.filmB.value = cache.get(frameB) ?? transparent;
       entry.cameraA.value.fromArray(a.bands[part].clip);
@@ -210,7 +237,7 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
       entry.eyeB.value.fromArray(b.bands[part].eye);
       entry.apertureFrame.value.set(a.pose, b.pose);
     }
-    return hasFrame;
+    return projected;
   }
 
   return {

@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bezier, foilRibbon, helixLamella, helixPoint, infinityPoint, logoPoint, logoRibbons, parametric, ribbon, spline, TAU, v } from './geometry';
 import type { Palette } from './materials';
 
-export type Quality = { detail: number; sides: number; branches: number; threads: number; particles: number; dpr: number };
+export type Quality = { detail: number; sides: number; branches: number; threads: number; dpr: number };
 
 function batch(parent: Group, pieces: BufferGeometry[], material: Palette[keyof Palette]) {
   const merged = mergeGeometries(pieces);
