@@ -14,6 +14,7 @@ import { loadOpeningDNA, loadOpeningLogo, type OpeningQuality } from './opening-
 import { openingLook, prepareFoil } from './opening-look';
 import { followScroll, openingPose } from './opening-motion';
 import { connectiveFibers, dna, logo, recollection, type Quality } from './sculptures';
+import { createSpectrum } from './spectrum';
 
 // Scroll, key, edge, fill, environment angle, fog, exposure.
 const studio = [
@@ -40,11 +41,17 @@ type WorldCallbacks = {
   failure(): void;
   opening(cues: OpeningCues | null, dt: number): void;
 };
-const qualities: Quality[] = [
+const qualities: Quality[] = ([
   { detail: 18, sides: 8, branches: 9, threads: 12, dpr: 1 },
   { detail: 27, sides: 11, branches: 15, threads: 19, dpr: 1.35 },
   { detail: 42, sides: 14, branches: 22, threads: 30, dpr: 1.8 },
-];
+] as Quality[]).map((quality) => ({
+  ...quality,
+  detail: Math.max(12, Math.round(quality.detail*cosmicControls.geometryDetail)),
+  sides: Math.max(6, Math.round(quality.sides*cosmicControls.geometryDetail)),
+  branches: Math.max(5, Math.round(quality.branches*cosmicControls.geometryDetail)),
+  threads: Math.max(6, Math.round(quality.threads*cosmicControls.geometryDetail)),
+}));
 
 function initialQuality(): QualityLevel {
   const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 6;
@@ -101,7 +108,9 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
   const logoLight = { value: new Vector2() };
   const finishMotion = { value: new Vector4(1, 0, 1, 0) };
   const helixMotion = { value: new Vector3(0, -1, 0) };
-  const palette = materials(logoLight, helixMotion);
+  const spectrum = createSpectrum();
+  const colors = spectrum.uniforms;
+  const palette = materials(logoLight, helixMotion, colors);
   const internalLight = [palette.pearl, palette.openingThreads, palette.openingFineThreads].map((material) =>
     ({ material, color: material.color.clone(), emissive: material.emissiveIntensity }));
   const key = new DirectionalLight(0xf8f8f8, 1.24);
@@ -113,18 +122,18 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
   world.add(key, strip, rim, new HemisphereLight(0xd4d4d4, 0x222222, .48));
 
   const source = logo(palette, detailed ? qualities[1] : quality, true);
-  const studioField = livingField(detailed, true);
-  const radiance = openingLook(invalidate, finishMotion);
+  const studioField = livingField(detailed, true, colors);
+  const radiance = openingLook(invalidate, finishMotion, colors);
   source.bands.forEach((band, index) => {
     prepareFoil(band.geometry);
     band.material = radiance.materials[index];
   });
   const rails = deferredShot(world, () => dna(palette, quality));
-  const passages = deferredShot(world, () => connectivePassages(palette, quality));
-  const nerves = deferredShot(world, () => neuralEnvironment(palette, quality));
-  const loop = deferredShot(world, () => timeArchitecture(palette, quality));
+  const passages = deferredShot(world, () => connectivePassages(palette, quality, colors, helixMotion));
+  const nerves = deferredShot(world, () => neuralEnvironment(palette, quality, colors));
+  const loop = deferredShot(world, () => timeArchitecture(palette, quality, colors));
   const core = deferredShot(world, () => {
-    const sculpture = banaSculpture(palette, quality);
+    const sculpture = banaSculpture(palette, quality, colors);
     sculpture.resize(renderer.getPixelRatio());
     return sculpture;
   });
@@ -142,7 +151,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     const memory = recollection(palette, quality);
     return { group: new Group().add(...memory), memory };
   });
-  const backlight = atmosphere(renderer);
+  const backlight = atmosphere(renderer, colors);
   world.add(backlight.group, studioField.group, source.group);
   const preparation = [
     [rails, .006, .040], [passages, .013, .052], [nerves, .111, .222],
@@ -192,7 +201,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
   }).catch(() => {});
   function requestDNA() {
     requestedDNA = true;
-    void loadOpeningDNA(delivery, helixMotion).then(async (model) => {
+    void loadOpeningDNA(delivery, helixMotion, colors).then(async (model) => {
       if (!disposed) {
         try {
           await renderer.compileAsync(model.group, camera, world);
@@ -248,10 +257,11 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
 
   function layout(ms: number, dt: number) {
     seconds += dt;
-    const t = seconds;
+    const t = seconds * cosmicControls.motionIntensity;
     const p = Number.isNaN(renderedProgress) ? scroll.progress : followScroll(renderedProgress, scroll.progress, dt);
     renderedProgress = p;
-    if (!requestedDNA && p < .349 && (p >= .006 || t > 2.6)) requestDNA();
+    spectrum.update(p, t, governor.mode.secondary);
+    if (!requestedDNA && p < .349 && (p >= .006 || seconds > 1.45)) requestDNA();
     // Swap delivery meshes while their close-up surfaces are outside the camera's current shot.
     if (pendingLogo && (p < .021 || p >= .087)) {
       source.bands.forEach((band, i) => {
@@ -327,12 +337,20 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     key.intensity=cosmicControls.lightingIntensity * (a[1]+(b[1]-a[1])*blend + entrance * .16 * Math.sin(t * .23));
     rim.intensity=cosmicControls.lightingIntensity * (a[2]+(b[2]-a[2])*blend + entrance * .19 * Math.sin(t * .32 + 1.07));
     strip.intensity=cosmicControls.lightingIntensity * (a[3]+(b[3]-a[3])*blend);
+    const tint = ease(.049,.088,p) * (1-ease(.856,.913,p));
+    key.color.setRGB(.956,.956,.956).lerp(colors.chromaLight.value, .12*tint);
+    rim.color.setRGB(.88,.91,.97).lerp(colors.chromaEdge.value, .18 + .50*tint);
+    strip.color.setRGB(.81,.85,.91).lerp(colors.chromaBody.value, .15 + .69*tint);
+    fog.color.copy(colors.chromaFloor.value).lerp(colors.chromaShadow.value, .033);
+    palette.synapse.color.copy(colors.chromaLight.value);
+    palette.synapse.emissive.copy(colors.chromaEdge.value);
+    palette.synapse.emissiveIntensity = .29 + .66*colors.chromaMotion.value.z;
     key.position.set(-3.9 + entrance * (.82 * Math.sin(t * .21) + .74 * px), 4.8 + .67 * entrance * py, 4.6);
     rim.position.set(1.26 * entrance * Math.sin(t * .157 + .9), 4, -3.3);
     strip.position.set(4.4 + .45 * px * entrance, -.8 - .45 * py * entrance, 3.5);
     world.environmentRotation.y=a[4]+(b[4]-a[4])*blend+studioSweep;
     fog.density=a[5]+(b[5]-a[5])*blend;
-    renderer.toneMappingExposure=a[6]+(b[6]-a[6])*blend;
+    renderer.toneMappingExposure=cosmicControls.exposure * (a[6]+(b[6]-a[6])*blend);
     palette.lamella.envMapIntensity = .15 + .89 * entryLight;
     const pose = openingPose(p);
     source.group.rotation.y = pose.restYaw + (.023 * px + .006 * Math.sin(t * .29)) * entrance;
@@ -356,7 +374,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     }
     if (source.detail.visible) source.illuminate(travel, t);
 
-    passages.select(p > .029 && p < .601)?.update(p, !biological);
+    passages.select(p > .029 && p < .601)?.update(t, p, governor.mode.secondary, biological?.growth.value);
     neuralScene?.update(t, p, governor.mode.secondary);
     timeScene?.update(t, p, governor.mode.secondary);
     if (bana) {
@@ -387,7 +405,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
         recall.memory[i].rotation.set(join * (2.8 - .4 * i), join * (1.7 + .33 * i), join * .8);
       }
     }
-    backlight.update(t, p, px, py, studioLight, camera, governor.mode);
+    backlight.update(seconds, p, px, py, studioLight, camera, governor.mode, spectrum.density);
     renderer.render(world, camera);
     prepareNextShot(p);
     lastPaint = ms;

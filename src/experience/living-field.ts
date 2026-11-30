@@ -1,5 +1,6 @@
 import { BufferGeometry, Float32BufferAttribute, Group, LineSegments, Points, ShaderMaterial, Vector2, type Vector3 } from 'three';
 import { bezier, randomSequence, TAU, v } from './geometry';
+import { spectralUniforms, type Spectrum } from './spectrum';
 
 type Route = {
   points: [Vector3, Vector3, Vector3, Vector3];
@@ -69,6 +70,7 @@ const motion = /* glsl */`
   attribute vec3 controlA, controlB, controlC;
   attribute vec4 path; // Position along route, kind, strength, seed.
   varying float brightness;
+  varying float routeHue;
   float pulsePosition() {
     float speed = path.y > 1.5 ? .029 : .089;
     return fract(time * (speed + .041 * path.w) + path.w * 2.618);
@@ -127,9 +129,10 @@ function routeGeometry(routes: Route[], subdivisions: number, particles = false)
     .setAttribute('path', new Float32BufferAttribute(data, 4));
 }
 
-export function livingField(dense: boolean, opening: boolean) {
+export function livingField(dense: boolean, opening: boolean, spectrum: Spectrum) {
   const routes = opening ? openingRoutes(dense) : banaRoutes(dense);
   const uniforms = {
+    ...spectrum,
     time: { value: 0 }, presence: { value: 0 }, pixelRatio: { value: 1 },
     pointer: { value: new Vector2() },
   };
@@ -143,13 +146,16 @@ export function livingField(dense: boolean, opening: boolean) {
         float edge = path.y > 1.5 ? pow(max(0.0, tail), .89) : 1.0 - smoothstep(.56, 1.0, t);
         float d = (t - pulsePosition()) * (path.y > 1.5 ? 35.0 : 16.0);
         float signal = exp(-d*d) * (path.y > 1.5 ? .085 : .19);
-        brightness = depthLight(eye) * presence * path.z * aperture(t) * edge * (.255 + signal);
+        routeHue = fract(path.w + .22*t + .17*pulsePosition());
+        brightness = depthLight(eye) * presence * path.z * aperture(t) * edge * (.255 + ${opening ? '1.08' : '1.66'}*signal);
         gl_Position = projectionMatrix * eye;
       }`,
     fragmentShader: `
-      varying float brightness;
+      varying float brightness, routeHue;
+      ${spectralUniforms}
       void main() {
-        gl_FragColor = vec4(vec3(.53), brightness);
+        vec3 tint = mix(mix(chromaBody,chromaEdge,routeHue),chromaLight,${opening ? '.64' : '.32'});
+        gl_FragColor = vec4(tint, brightness);
         #include <colorspace_fragment>
       }`,
   });
@@ -163,6 +169,7 @@ export function livingField(dense: boolean, opening: boolean) {
         vec4 eye = modelViewMatrix * vec4(routePosition(t), 1.0);
         float fade = pow(max(0.0, sin(3.14159 * t)), 1.32);
         float pulse = fade * aperture(t) * (path.y == 1.0 ? .51 : .76);
+        routeHue = fract(path.w + .32*pulsePosition());
         brightness = (body > .5 ? .65 + .12 * sin(time * .6 + path.w * 8.0) : pulse)
           * path.z * presence * depthLight(eye);
         float size = (body > .5 ? 7.0 : 4.2) * (path.y > 1.5 ? .69 : 1.0);
@@ -170,7 +177,8 @@ export function livingField(dense: boolean, opening: boolean) {
         gl_Position = projectionMatrix * eye;
       }`,
     fragmentShader: `
-      varying float brightness, body;
+      varying float brightness, body, routeHue;
+      ${spectralUniforms}
       void main() {
         vec2 q = gl_PointCoord * 2.0 - 1.0;
         float radius = length(q);
@@ -178,7 +186,8 @@ export function livingField(dense: boolean, opening: boolean) {
         vec2 facing = q - vec2(-.19, -.21);
         float sheen = exp(-dot(facing, facing) * 5.3);
         float light = mix(.61, .25 + .50 * sheen, body);
-        gl_FragColor = vec4(vec3(light), brightness * disc * (.44 + .56 * sheen));
+        vec3 tint = mix(mix(chromaBody,chromaEdge,routeHue),chromaLight,.23 + .77*sheen);
+        gl_FragColor = vec4(tint * light, brightness * disc * (.44 + .56 * sheen));
         #include <colorspace_fragment>
       }`,
   });

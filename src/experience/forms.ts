@@ -6,7 +6,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bezier, foilRibbon, infinityPoint, moebiusRibbon, parametric, ribbon, spline, TAU, timelinePoint, v } from './geometry';
 import { bendMaterial } from './kinetic-material';
 import { livingField } from './living-field';
-import { satin, type Palette } from './materials';
+import { satin, spectralCoat, type Palette } from './materials';
+import type { Spectrum } from './spectrum';
 import type { Quality } from './sculptures';
 import { ease } from './camera';
 
@@ -16,18 +17,18 @@ function combine(target: Group, geometries: BufferGeometry[], material: MeshPhys
   target.add(mesh);
 }
 
-export function timeArchitecture(palette: Palette, quality: Quality) {
+export function timeArchitecture(palette: Palette, quality: Quality, spectrum: Spectrum) {
   const group = new Group();
   const wave = { value: new Vector4() };
-  const band = bendMaterial(satin(palette.titanium.clone()),wave,'time');
+  const band = spectralCoat(bendMaterial(satin(palette.titanium.clone()),wave,'time',spectrum), spectrum, 'time');
   band.color.setHex(0x9e9ea1);
   band.roughness = .284;
   band.envMapIntensity = .93;
   band.clearcoat = .16;
-  const edge = bendMaterial(palette.fiber.clone(),wave,'time');
-  edge.emissiveIntensity = .09;
+  const edge = bendMaterial(palette.fiber.clone(),wave,'time',spectrum);
+  edge.emissiveIntensity = .15;
   edge.envMapIntensity = .93;
-  const exitMetal = bendMaterial(edge.clone(),wave,'time');
+  const exitMetal = bendMaterial(edge.clone(),wave,'time',spectrum);
   exitMetal.transparent = true;
   exitMetal.depthWrite = false;
   exitMetal.forceSinglePass = true;
@@ -69,7 +70,8 @@ export function timeArchitecture(palette: Palette, quality: Quality) {
   return {
     group,
     update(t:number,p:number,detail:number) {
-      wave.value.set(t,43.8+2.9*ease(.438,.571,p),.92,.057);
+      wave.value.set(t,43.8+2.9*ease(.438,.571,p),1.24,.080);
+      edge.emissive.copy(spectrum.chromaEdge.value);
       finish.visible=p>.432 && p<.575 && detail > .6;
       exitMetal.opacity=1-ease(.558,.617,p);
       exits.visible=exitMetal.opacity>.002;
@@ -89,19 +91,19 @@ function petal(order: number) {
   });
 }
 
-export function banaSculpture(palette: Palette, quality: Quality) {
+export function banaSculpture(palette: Palette, quality: Quality, spectrum: Spectrum) {
   const group=new Group();
   const wave={value:new Vector4()};
-  const surface=bendMaterial(satin(new MeshPhysicalMaterial({
-    color:0xcecece,metalness:.84,roughness:.31,envMapIntensity:1.41,clearcoat:.28,
+  const surface=spectralCoat(bendMaterial(satin(new MeshPhysicalMaterial({
+    color:0xcecece,metalness:.89,roughness:.30,envMapIntensity:1.26,clearcoat:.28,
     clearcoatRoughness:.30,side:DoubleSide,
-  })),wave,'core');
-  const smoked=bendMaterial(new MeshPhysicalMaterial({
+  })),wave,'core',spectrum), spectrum, 'core');
+  const smoked=spectralCoat(bendMaterial(new MeshPhysicalMaterial({
     color:0x5e5f61,metalness:.48,roughness:.32,envMapIntensity:.97,clearcoat:.56,
     clearcoatRoughness:.26,side:DoubleSide,transparent:true,opacity:.44,depthWrite:false,forceSinglePass:true,
-  }),wave,'core');
-  const silver=bendMaterial(palette.fiber.clone(),wave,'core');
-  silver.emissiveIntensity=.12;
+  }),wave,'core',spectrum), spectrum, 'glass');
+  const silver=bendMaterial(palette.fiber.clone(),wave,'core',spectrum);
+  silver.emissiveIntensity=.25;
   const skins:BufferGeometry[]=[];
   const inner:BufferGeometry[]=[];
   const filaments:BufferGeometry[]=[];
@@ -132,7 +134,7 @@ export function banaSculpture(palette: Palette, quality: Quality) {
   const micro=new Group();
   group.add(micro);
   combine(micro,filaments,silver);
-  const field = livingField(quality.detail >= 32, false);
+  const field = livingField(quality.detail >= 32, false, spectrum);
   group.add(field.group);
   const signals=new InstancedMesh(new IcosahedronGeometry(1,1),palette.synapse,windings.length);
   signals.frustumCulled=false;
@@ -152,10 +154,11 @@ export function banaSculpture(palette: Palette, quality: Quality) {
       wave.value.set(t,Math.sin(t*.62)*.72,.76,.085 * activation);
       group.rotation.set(.04+y*.075,.19+(p-.63)*.82+x*.11+.39*(1-gathering),.10+.05*Math.sin(t*.39));
       group.scale.setScalar(.73+.26*gathering+.019*Math.sin(t*.93)*activation+.024*ease(.603,.704,p));
-      surface.envMapIntensity = .79 + .62 * gathering;
+      surface.envMapIntensity = .74 + .50 * gathering;
       smoked.opacity = .18 + .26 * gathering;
+      silver.emissive.copy(spectrum.chromaEdge.value).lerp(spectrum.chromaBody.value, .53);
       micro.visible=p>.580 && p<.74 && detail > .6;
-      field.update(t, (1.02 + .22 * detail) * ease(.545,.631,p) * (1 - ease(.721,.774,p)), x, y);
+      field.update(t, (1.38 + .25 * detail) * ease(.545,.631,p) * (1 - ease(.721,.774,p)), x, y);
       field.group.rotation.set(.10 * Math.sin(t * .21), -.14 + .12 * Math.sin(t * .17), -.10);
       signals.count = Math.ceil(windings.length * detail);
       for(let i=0;i<signals.count;i++){

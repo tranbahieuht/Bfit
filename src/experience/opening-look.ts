@@ -4,6 +4,8 @@ import {
 } from 'three';
 import { basePath } from '../components/content';
 import plates from './opening-plates.json';
+import { cosmicControls } from './cosmic-controls';
+import { spectralUniforms, thinFilm, type Spectrum } from './spectrum';
 
 const platePath = `${basePath}/cgi/opening`;
 const cacheSize = 5;
@@ -39,7 +41,7 @@ export function prepareFoil(geometry: BufferGeometry) {
   if (uv) geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2));
 }
 
-export function openingLook(invalidate: () => void, finishMotion: { value: Vector4 }) {
+export function openingLook(invalidate: () => void, finishMotion: { value: Vector4 }, spectrum: Spectrum) {
   // Each plate shades the original 3D surface from its own calibrated camera.
   // During scroll the geometry supplies the silhouette, occlusion, and motion.
   const transparent = new DataTexture(new Uint8Array(4), 1, 1);
@@ -69,7 +71,7 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
     });
     material.customProgramCacheKey = () => 'bfit-opening-projection';
     material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, projection, { finishMotion });
+      Object.assign(shader.uniforms, projection, spectrum, { finishMotion });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
           attribute vec3 apertureOffset;
@@ -100,6 +102,7 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
           varying vec4 plateA, plateB;
           varying vec3 plateRayA, plateRayB, plateNormal;
           varying vec2 brushCoordinates;
+          ${spectralUniforms}${thinFilm}
           float brushNoise(float x) {
             float lane = floor(x);
             float fraction = smoothstep(0.0, 1.0, fract(x));
@@ -121,7 +124,7 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
           float mill = .65 * brushNoise(lane * 49.0) + .35 * brushNoise(lane * 94.0 + .52);
           float satinGrain = .62 * brushNoise(lane * 204.0) + .38 * brushNoise(lane * 530.0 + .39);
           float finish = .57 + .43 * sin(along * 29.0 + across * 5.0);
-          roughnessFactor = clamp(roughnessFactor + .064 * (mill + satinGrain) - .047 * finish, .2, .65);`)
+          roughnessFactor = clamp(roughnessFactor * ${cosmicControls.roughness.toFixed(4)} + .064 * (mill + satinGrain) - .047 * finish, .2, .65);`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           float groove = (.61 * mill + .39 * satinGrain) * (.70 + .30 * finish);
           normal = normalize(normal + tbn[1] * groove * .047);
@@ -150,6 +153,15 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
             * (1.0 + groove * .49 + .043 * card + sweep);
           silver += .023 * smoothstep(.54, .95, edge) * smoothstep(.028, .22, silver);
           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(silver), coverage * projectionWeight.y * .88);
+          float facing = 1.0 - edge;
+          float filmWidth = 313.0 + 86.0*sin(along*7.4 + across*3.1 + finishMotion.w*.34);
+          vec3 reflected = spectralFilm(facing, filmWidth, finishMotion.y*.30 + along*2.0, chromaBody, chromaEdge, chromaLight);
+          float colorLight = dot(reflected, vec3(.2126,.7152,.0722));
+          float brightMetal = dot(gl_FragColor.rgb, vec3(.2126,.7152,.0722));
+          float reflectWindow = smoothstep(.034,.17,brightMetal) * (1.0-smoothstep(.54,.87,brightMetal));
+          float grazingCard = smoothstep(.25,.84,edge) * (.48 + .52*card);
+          gl_FragColor.rgb += (reflected - colorLight) * reflectWindow * (.24 + .76*grazingCard)
+            * chromaMotion.y * ${(1.46*cosmicControls.reflection).toFixed(4)};
           float crease = (1.0 - smoothstep(.027, .12, abs(across - .81))) * (1.0 - smoothstep(.06, .31, silver));
           gl_FragColor.rgb *= 1.0 - .12 * crease;
           float unveiling = smoothstep(-.12, .20, 1.38 * finishMotion.z - .23 - along * .60 - across * .15);

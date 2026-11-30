@@ -5,6 +5,16 @@ export const cosmicControls = {
   dustPerBank: 81,
   dustSpeed: .091,
   lightingIntensity: 1,
+  exposure: 1,
+  saturation: .93,
+  iridescence: 1,
+  emission: 1,
+  reflection: 1,
+  roughness: 1,
+  refraction: 1,
+  motionIntensity: 1,
+  geometryDetail: 1,
+  chapterTransitionWidth: 1,
   cameraDamping: .029,
   scrollSensitivity: .0021, // Maximum normalized lag during continuous scrolling.
   qualityWindow: 52,
@@ -19,7 +29,7 @@ export const cosmicControls = {
 export const cosmicQuality = [
   { name: 'low', atmosphere: .30, atmosphereHz: 19, detail: 1, dust: .41, secondary: .56, idleInterval: 31 },
   { name: 'balanced', atmosphere: .42, atmosphereHz: 26, detail: 2, dust: .71, secondary: .79, idleInterval: 16 },
-  { name: 'high', atmosphere: .54, atmosphereHz: 36, detail: 3, dust: 1, secondary: 1, idleInterval: 14 },
+  { name: 'high', atmosphere: .50, atmosphereHz: 36, detail: 3, dust: 1, secondary: 1, idleInterval: 14 },
 ] as const;
 
 export type CosmicQuality = typeof cosmicQuality[number];

@@ -132,16 +132,24 @@ html[data-opening="pending"] .hero-plate { opacity: .36; }
 }
 
 .journey-ui[data-engine="static"][data-chapter="origin"] .visual-world::before {
-  background-image: url('../../public/atmosphere-desktop.webp'), radial-gradient(ellipse at 51% 39%, #232323, #080808 78%);
+  background-image: url('../../public/atmosphere-desktop.webp'), radial-gradient(ellipse at 51% 39%, #242542, #08090b 78%);
   background-position: center;
   background-size: cover;
 }
 
 @media (max-aspect-ratio: 3/5) {
   .journey-ui[data-engine="static"][data-chapter="origin"] .visual-world::before {
-    background-image: url('../../public/atmosphere-mobile.webp'), radial-gradient(ellipse at 51% 39%, #232323, #080808 78%);
+    background-image: url('../../public/atmosphere-mobile.webp'), radial-gradient(ellipse at 51% 39%, #242542, #08090b 78%);
   }
 }
+
+.journey-ui[data-engine="static"]:is([data-chapter="body"],[data-chapter="mind"],[data-chapter="time"],[data-chapter="bana"]) .visual-world::before {
+  background: linear-gradient(0deg,#08090c 2%,#08090c8c 30%,transparent 70%), var(--chapter-atmosphere) center 44% / cover;
+}
+.journey-ui[data-engine="static"][data-chapter="body"] { --chapter-atmosphere: url('../../public/atmosphere-body.webp'); }
+.journey-ui[data-engine="static"][data-chapter="mind"] { --chapter-atmosphere: url('../../public/atmosphere-mind.webp'); }
+.journey-ui[data-engine="static"][data-chapter="time"] { --chapter-atmosphere: url('../../public/atmosphere-time.webp'); }
+.journey-ui[data-engine="static"][data-chapter="bana"] { --chapter-atmosphere: url('../../public/atmosphere-bana.webp'); }
 
 .journey-ui .nav-inner { width: calc(100% - 2 * clamp(21px,4.25vw,76px)); }
 .journey-ui .wordmark img { width: 25px; height: 23px; filter: grayscale(1); }

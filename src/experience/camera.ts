@@ -123,9 +123,15 @@ export function placeCamera(
   const corePortrait = ease(.567, .623, progress) * (1 - ease(.700, .747, progress));
   const loopPortrait = ease(.800, .835, progress) * (1 - ease(.853, .885, progress));
   const timePortrait = narrow ? ease(.418,.463,progress) * (1 - ease(.507,.559,progress)) : 0;
+  const timeReveal = ease(.425,.466,progress) * (1 - ease(.494,.538,progress));
+  const mindReveal = ease(.297,.337,progress) * (1 - ease(.363,.399,progress));
   const framing = Math.max(atOrigin, atReturn);
   camera.position.x += driftX * framing * .095;
   camera.position.y += driftY * framing * .062;
+  camera.position.z += (narrow ? .86 : 1.33) * timeReveal + .36*mindReveal;
+  camera.position.y += .23*timeReveal + .09*mindReveal;
+  target.x += .19*timeReveal - (narrow ? .16 : .35)*mindReveal;
+  target.y += .17*timeReveal;
 
   const breathingRoom = sculpture ? ease(.071, .101, progress) * (1 - ease(.238, .278, progress)) : 0;
   if (sculpture) {

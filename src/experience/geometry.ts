@@ -1,5 +1,5 @@
 import {
-  BufferGeometry, CatmullRomCurve3, CubicBezierCurve3, Curve, Float32BufferAttribute, Vector3,
+  BufferAttribute, BufferGeometry, CatmullRomCurve3, CubicBezierCurve3, Curve, Float32BufferAttribute, Vector3,
 } from 'three';
 
 export const TAU = 2 * Math.PI;
@@ -8,26 +8,38 @@ type Point = [number, number];
 type Edge = [Point, Point, Point, Point];
 type Size = number | ((fraction: number) => number);
 
-function surface(count: number, sides: number, wrap: boolean, sample: (t: number, angle: number) => Vector3, seamShift = 0) {
-  const vertices: number[] = [];
-  const indices: number[] = [];
+function surface(count: number, sides: number, wrap: boolean,
+  sampleRow: (t: number, row: number) => (angle: number) => Vector3, seamShift = 0,
+) {
   const bands = wrap ? count : count + 1;
+  const vertices = new Float32Array(bands * sides * 3);
+  // WebGL reserves 65535 as the fixed restart index for unsigned short buffers.
+  const indices = bands*sides > 65535 ? new Uint32Array(count*sides*6) : new Uint16Array(count*sides*6);
+  let vertex = 0, index = 0;
   for (let i = 0; i < bands; i++) {
+    const sample = sampleRow(i / count, i);
     for (let side = 0; side < sides; side++) {
-      const { x, y, z } = sample(i / count, side / sides * TAU);
-      vertices.push(x, y, z);
+      const { x, y, z } = sample(side / sides * TAU);
+      vertices[vertex++] = x;
+      vertices[vertex++] = y;
+      vertices[vertex++] = z;
       if (i === count) continue;
       const next = (i + 1) % bands;
       const edge = (side + 1) % sides;
       const shift = next === 0 ? seamShift : 0;
       const nextSide = next * sides + (side + shift) % sides;
       const nextEdge = next * sides + (edge + shift) % sides;
-      indices.push(i * sides + side, i * sides + edge, nextSide, i * sides + edge, nextEdge, nextSide);
+      indices[index++] = i * sides + side;
+      indices[index++] = i * sides + edge;
+      indices[index++] = nextSide;
+      indices[index++] = i * sides + edge;
+      indices[index++] = nextEdge;
+      indices[index++] = nextSide;
     }
   }
   const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3));
-  geometry.setIndex(indices);
+  geometry.setAttribute('position', new BufferAttribute(vertices, 3));
+  geometry.setIndex(new BufferAttribute(indices, 1));
   geometry.computeVertexNormals();
   return geometry;
 }
@@ -35,41 +47,49 @@ function surface(count: number, sides: number, wrap: boolean, sample: (t: number
 export function ribbon(curve: Curve<Vector3>, count: number, sides: number, width: Size, height: Size, twist = 0, closed = false) {
   const frame = curve.computeFrenetFrames(count, closed);
   const build = (size: Size, t: number) => typeof size === 'number' ? size : size(t);
-  return surface(count, sides, closed, (t, angle) => {
-    const i = Math.round(t * count);
-    const turn = angle + t * twist;
-    return curve.getPointAt(t).addScaledVector(frame.normals[i], Math.cos(turn) * build(width, t))
-      .addScaledVector(frame.binormals[i], Math.sin(turn) * build(height, t));
+  const center = new Vector3(), point = new Vector3();
+  return surface(count, sides, closed, (t, i) => {
+    curve.getPointAt(t, center);
+    const w = build(width, t), h = build(height, t), roll = t * twist;
+    return (angle) => point.copy(center).addScaledVector(frame.normals[i], Math.cos(angle + roll) * w)
+      .addScaledVector(frame.binormals[i], Math.sin(angle + roll) * h);
   });
 }
 
 export function foilRibbon(curve: Curve<Vector3>, count: number, sides: number, width: Size, twist: number, closed = false) {
   const frame = curve.computeFrenetFrames(count, closed);
-  return surface(count, sides, closed, (t, angle) => {
-    const i = Math.round(t * count);
+  const center = new Vector3(), point = new Vector3();
+  return surface(count, sides, closed, (t, i) => {
+    curve.getPointAt(t, center);
     const turn = t * twist;
+    const cosine = Math.cos(turn), sine = Math.sin(turn);
     const w = typeof width === 'number' ? width : width(t);
-    const { across, depth } = foil(angle, w, .19, .20);
-    const ledge = .038 * w * Math.exp(-(((across - .84) / .115) ** 2));
-    const a = (across - .5) * w;
-    const b = depth + ledge;
-    return curve.getPointAt(t)
-      .addScaledVector(frame.normals[i], a * Math.cos(turn) - b * Math.sin(turn))
-      .addScaledVector(frame.binormals[i], a * Math.sin(turn) + b * Math.cos(turn));
+    return (angle) => {
+      const { across, depth } = foil(angle, w, .19, .20);
+      const ledge = .038 * w * Math.exp(-(((across - .84) / .115) ** 2));
+      const a = (across - .5) * w, b = depth + ledge;
+      return point.copy(center).addScaledVector(frame.normals[i], a*cosine - b*sine)
+        .addScaledVector(frame.binormals[i], a*sine + b*cosine);
+    };
   });
 }
 
 export function moebiusRibbon(curve: Curve<Vector3>, count: number, sides: number, width: (t: number) => number) {
   const perimeter = sides + sides % 2;
   const frame = curve.computeFrenetFrames(count, true);
-  return surface(count, perimeter, true, (t, angle) => {
-    const i = Math.round(t * count);
+  const center = new Vector3(), point = new Vector3();
+  return surface(count, perimeter, true, (t, i) => {
+    curve.getPointAt(t, center);
     const roll = t * Math.PI + .34 * Math.sin(TAU * t);
+    const cosine = Math.cos(roll), sine = Math.sin(roll);
     const span = width(t);
-    const across = .5 * span * Math.cos(angle);
-    const thickness = span * .088 * Math.sign(Math.sin(angle)) * Math.abs(Math.sin(angle)) ** .64;
-    return curve.getPointAt(t).addScaledVector(frame.normals[i], across * Math.cos(roll) - thickness * Math.sin(roll))
-      .addScaledVector(frame.binormals[i], across * Math.sin(roll) + thickness * Math.cos(roll));
+    return (angle) => {
+      const across = .5 * span * Math.cos(angle);
+      const section = Math.sin(angle);
+      const thickness = span * .088 * Math.sign(section) * Math.abs(section) ** .64;
+      return point.copy(center).addScaledVector(frame.normals[i], across*cosine - thickness*sine)
+        .addScaledVector(frame.binormals[i], across*sine + thickness*cosine);
+    };
   }, perimeter / 2);
 }
 
@@ -194,7 +214,8 @@ export function logoRibbons(detail: number, opening: boolean) {
       return part ? .076 * smooth(.1,.27,t) * (1 - smooth(.53,.74,t))
         : .278 * smooth(.16,.29,t) * (1 - smooth(.47,.59,t));
     });
-    const profile = (t: number, angle: number, flex: number) => {
+    const point = new Vector3();
+    const profile = (t: number, row: number, flex: number) => {
       const index = Math.min(a.length - 1, Math.floor(t * a.length));
       const local = t * a.length - index;
       const edge = a[index].getPoint(local);
@@ -204,14 +225,15 @@ export function logoRibbons(detail: number, opening: boolean) {
       const heelDepth = -.22 + .09 * Math.sin(t * TAU - .4);
       const seam = smooth(.86,1,t);
       const base = part ? heelDepth + (crownDepth - heelDepth) * seam : crownDepth;
-      const row = Math.round(t * segments);
-      const { across, depth } = rolledFoil(angle, width, rolls[row], returnDepths[row]);
       const lift = flex * Math.sin(Math.PI * t) ** 2;
-      return edge.lerp(inner, across)
-        .setZ(base + depth - lift * (part ? .22 : .13) * (.4 + across))
-        .addScaledVector(flexAxis, lift);
+      return (angle: number) => {
+        const { across, depth } = rolledFoil(angle, width, rolls[row], returnDepths[row]);
+        return point.copy(edge).lerp(inner, across)
+          .setZ(base + depth - lift * (part ? .22 : .13) * (.4 + across))
+          .addScaledVector(flexAxis, lift);
+      };
     };
-    const geometry = surface(segments, sides, false, (t, angle) => profile(t, angle, 0));
+    const geometry = surface(segments, sides, false, (t, row) => profile(t, row, 0));
     const coordinates = new Float32Array((segments + 1) * sides * 4);
     for (let row = 0; row <= segments; row++) {
       for (let side = 0; side < sides; side++) {
@@ -222,7 +244,7 @@ export function logoRibbons(detail: number, opening: boolean) {
     }
     geometry.setAttribute('foilCoordinates', new Float32BufferAttribute(coordinates, 4));
     if (opening) {
-      const open = surface(segments, sides, false, (t, angle) => profile(t, angle, 1));
+      const open = surface(segments, sides, false, (t, row) => profile(t, row, 1));
       geometry.morphAttributes.position = [open.getAttribute('position')];
       geometry.morphAttributes.normal = [open.getAttribute('normal')];
       open.dispose();
@@ -248,6 +270,7 @@ export function helixPoint(t: number, strand = 0) {
 export function helixLamella(strand: number, detail: number, sides: number) {
   const axis = new Vector3();
   const outward = new Vector3();
+  const transverse = new Vector3(), point = new Vector3();
   const join = helixPoint(0, strand);
   const joinTangent = helixPoint(.012,strand).sub(join).multiplyScalar(2.35);
   const launch = .042;
@@ -256,7 +279,7 @@ export function helixLamella(strand: number, detail: number, sides: number) {
     const root = bezier(origin, origin.clone().add(v(strand === 0 ? .11 : -.35,.07,-.17)),
       join.clone().sub(joinTangent), join);
     const centerAt = (u: number) => u < launch ? root.getPoint(u / launch) : bodyAt(u);
-    return surface(detail * 12, Math.max(21, sides * 2), false, (u, angle) => {
+    return surface(detail * 12, Math.max(21, sides * 2), false, (u) => {
       const t = Math.max(0,(u - launch) / (1 - launch));
       const center = centerAt(u);
       const lead = centerAt(Math.min(1,u + .0003));
@@ -265,15 +288,18 @@ export function helixLamella(strand: number, detail: number, sides: number) {
         + (u < launch ? (strand === 0 ? -.47 : .4) * (1 - u / launch) : 0);
       outward.set(Math.cos(azimuth), Math.sin(azimuth), 0);
       outward.addScaledVector(axis, -outward.dot(axis)).normalize();
-      const transverse = axis.clone().cross(outward).normalize();
+      transverse.crossVectors(axis, outward).normalize();
       const open = smooth(0,.32,t);
       const profile = .018 + (.10 + open * (.64 + .12 * Math.sin(t * 17 + strand))) * smooth(0,.055,t) * (1 - .95 * smooth(.84,1,t))
         + (u < launch ? .048 * Math.sin(Math.PI * u / launch) : 0);
       const bank = .13 + .42 * Math.sin(t * 6 + strand * .8);
-      const { across, depth } = foil(angle, profile, bank, .18);
-      const ridge = profile * .035 * Math.exp(-(((across - .78) / .14) ** 2)) * open;
-      const innerFold = profile * .024 * Math.exp(-(((across - .23) / .095) ** 2)) * open;
-      return center.addScaledVector(outward, (across - .5) * profile).addScaledVector(transverse, depth + ridge - innerFold);
+      return (angle) => {
+        const { across, depth } = foil(angle, profile, bank, .18);
+        const ridge = profile * .035 * Math.exp(-(((across - .78) / .14) ** 2)) * open;
+        const innerFold = profile * .024 * Math.exp(-(((across - .23) / .095) ** 2)) * open;
+        return point.copy(center).addScaledVector(outward, (across - .5) * profile)
+          .addScaledVector(transverse, depth + ridge - innerFold);
+      };
     });
   }
   // Root centers sit inside the mark at the two ends of its opening gesture.

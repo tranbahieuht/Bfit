@@ -1,11 +1,12 @@
 import { Group, type PerspectiveCamera, type WebGLRenderer } from 'three';
-import type { CosmicQuality } from './cosmic-controls';
+import { cosmicControls, type CosmicQuality } from './cosmic-controls';
 import { cosmicVolume } from './cosmic-volume';
 import { cosmicField } from './infinity-background';
+import type { Spectrum } from './spectrum';
 
-export function atmosphere(renderer: WebGLRenderer) {
-  const volume = cosmicVolume(renderer);
-  const field = cosmicField();
+export function atmosphere(renderer: WebGLRenderer, spectrum: Spectrum) {
+  const volume = cosmicVolume(renderer, spectrum);
+  const field = cosmicField(spectrum);
   const group = new Group().add(volume.mesh, field.group);
 
   return {
@@ -14,9 +15,9 @@ export function atmosphere(renderer: WebGLRenderer) {
       field.resize(width / height, ratio, mode);
       return volume.resize(width, height, ratio, mode);
     },
-    update(t: number, p: number, x: number, y: number, entrance: number, camera: PerspectiveCamera, mode: CosmicQuality) {
-      field.update(t, p, x, y, entrance);
-      volume.update(t, p, x, y, entrance, camera, mode);
+    update(t: number, p: number, x: number, y: number, entrance: number, camera: PerspectiveCamera, mode: CosmicQuality, density: number) {
+      field.update(t * cosmicControls.motionIntensity, p, x, y, entrance);
+      volume.update(t, p, x, y, entrance, camera, mode, density);
     },
     dispose() {
       field.dispose();

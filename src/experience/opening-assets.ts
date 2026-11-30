@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { basePath } from '../components/content';
 import { livingHelix, satin, type HelixMotion } from './materials';
+import type { Spectrum } from './spectrum';
 
 export type OpeningQuality = 'studio' | 'compact';
 
@@ -98,7 +99,7 @@ function depthSlabs(source: BufferGeometry) {
   return slabs;
 }
 
-export async function loadOpeningDNA(quality: OpeningQuality, motion: HelixMotion) {
+export async function loadOpeningDNA(quality: OpeningQuality, motion: HelixMotion, spectrum: Spectrum) {
   const meshes = await readModel(`dna-${quality}`);
   const originals = new Set(meshes.flatMap((mesh) => mesh.material));
   const group = new Group();
@@ -122,9 +123,9 @@ export async function loadOpeningDNA(quality: OpeningQuality, motion: HelixMotio
       roughness: mesh.material.roughness,
       clearcoat: foil ? .08 : .06,
       clearcoatRoughness: .35,
-      envMapIntensity: foil ? 1.46 : .78,
-      transparent: veil, depthWrite: !veil, opacity: veil ? .38 : 1, forceSinglePass: veil,
-    })), motion, .24, light, ligature ? ligatureGrowth : growth, !!geometry.getAttribute('_dna_center'));
+      envMapIntensity: foil ? 1.32 : .78,
+      transparent: veil, depthWrite: !veil, opacity: veil ? .46 : 1, forceSinglePass: veil,
+    })), motion, foil ? .52 : .34, spectrum, light, ligature ? ligatureGrowth : growth, !!geometry.getAttribute('_dna_center'));
     finishes.add(material);
     for (const slab of depthSlabs(geometry)) {
       const part = new Mesh(slab, material);

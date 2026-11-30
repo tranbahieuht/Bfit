@@ -138,6 +138,22 @@ async function fallback(browser) {
     await engine(page, 'static');
     assert.equal(await page.locator(surface).getAttribute('data-engine'), null);
     passed('Cold reduced-motion page loads without initializing WebGL');
+    for (const id of ['body', 'mind', 'time', 'bana']) {
+      await page.locator('#' + id).evaluate((element) => element.scrollIntoView({behavior: 'instant'}));
+      await chapter(page, id);
+      const art = await page.locator('.visual-world').evaluate(async (element) => {
+        const background = getComputedStyle(element, '::before').backgroundImage;
+        const url = /url\("([^"]+)"\)/.exec(background)?.[1];
+        if (!url) return null;
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        return {url, width: image.naturalWidth};
+      });
+      assert.match(art?.url ?? '', new RegExp('atmosphere-' + id));
+      assert.ok(art.width >= 700);
+    }
+    passed('All four interior chapters load their baked atmosphere in reduced-motion mode');
   } finally { await page.close(); }
   const disabled = await chromium.launch({channel: 'chrome', args: ['--disable-webgl']});
   try {

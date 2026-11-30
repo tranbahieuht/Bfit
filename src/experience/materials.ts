@@ -2,33 +2,39 @@ import {
   AdditiveBlending, DataTexture, DataUtils, EquirectangularReflectionMapping, HalfFloatType, LinearFilter,
   LinearSRGBColorSpace, MeshPhysicalMaterial, RGBAFormat, DoubleSide, ShaderMaterial, Vector2, Vector3,
 } from 'three';
+import { cosmicControls } from './cosmic-controls';
+import { spectralUniforms, thinFilm, type Spectrum } from './spectrum';
 
 export function lightStudio() {
-  const width = 512;
-  const height = 256;
+  const width = 256;
+  const height = 128;
   const pixels = new Uint16Array(width * height * 4);
   // Broad cards establish the gradient across the face. Narrow cards catch the bevel.
   const softboxes = [
-    [.677, .651, .112, .057, 2.37],
-    [.808, .486, .046, .021, 1.63],
-    [.922, .623, .114, .091, .66],
-    [.429, .580, .082, .035, 1.76],
-    [.193, .401, .118, .093, .99],
-    [.720, .348, .144, .043, .42],
+    [.677, .651, .112, .057, 2.37, .95, 1.0, 1.09],
+    [.808, .486, .046, .021, 1.63, .80, .94, 1.21],
+    [.922, .623, .114, .091, .66, 1.03, .93, 1.10],
+    [.429, .580, .082, .035, 1.76, 1.02, 1.0, .95],
+    [.193, .401, .118, .093, .99, .89, .99, 1.10],
+    [.720, .348, .144, .043, .42, .97, 1.01, 1.05],
   ];
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       let value = .014 + .025 * y / height;
-      for (const [cx, cy, sx, sy, brightness] of softboxes) {
+      let red = value, green = value, blue = value;
+      for (const [cx, cy, sx, sy, brightness, r, g, b] of softboxes) {
         const u = Math.abs(x / width - cx);
         const dx = Math.min(u, 1 - u) / sx;
         const dy = (y / height - cy) / sy;
-        value += brightness * Math.exp(-(dx * dx + dy * dy) / 2.1);
+        value = brightness * Math.exp(-(dx * dx + dy * dy) / 2.1);
+        red += value*r;
+        green += value*g;
+        blue += value*b;
       }
       const i = (y * width + x) * 4;
-      pixels[i] = DataUtils.toHalfFloat(value);
-      pixels[i + 1] = DataUtils.toHalfFloat(value * .996);
-      pixels[i + 2] = DataUtils.toHalfFloat(value * .989);
+      pixels[i] = DataUtils.toHalfFloat(red);
+      pixels[i + 1] = DataUtils.toHalfFloat(green);
+      pixels[i + 2] = DataUtils.toHalfFloat(blue);
       pixels[i + 3] = DataUtils.toHalfFloat(1);
     }
   }
@@ -54,13 +60,82 @@ export function satin(titanium: MeshPhysicalMaterial) {
         float grain = mix(mix(grainSeed.x, grainSeed.y, grainMix.x),
           mix(grainSeed.z, grainSeed.w, grainMix.x), grainMix.y) - .5;
         float resolved = 1.0 - smoothstep(.32, 1.3, length(fwidth(grainUV)));
-        roughnessFactor = clamp(roughnessFactor + grain * resolved * .027, .16, 1.0);`);
+        roughnessFactor = clamp(roughnessFactor * ${cosmicControls.roughness.toFixed(4)} + grain * resolved * .027, .16, 1.0);`);
   };
   return titanium;
 }
 
 type LogoLight = { value: Vector2 };
 export type HelixMotion = { value: Vector3 };
+
+export const helixDeformation = /* glsl */`
+  uniform vec3 helixMotion;
+  mat2 torsion(float depth) {
+    float anchored = smoothstep(3.3,6.0,depth) * (1.0-smoothstep(16.8,20.4,depth));
+    float angle = .059 * anchored * helixMotion.x * sin(depth*.43 - helixMotion.z*.44 + .7);
+    float s = sin(angle), c = cos(angle);
+    return mat2(c,-s,s,c);
+  }
+  vec2 foldedMotion(float z) {
+    float depth = -z;
+    float anchored = smoothstep(2.85, 5.7, depth) * (1.0 - smoothstep(16.5, 20.7, depth));
+    float d = (depth - helixMotion.y) * .55;
+    float wake = exp(-d * d);
+    float phase = depth * .66 - helixMotion.z * .86;
+    return anchored * helixMotion.x * (.47 + .53 * wake)
+      * vec2(.031 * sin(phase), .024 * cos(phase * .92 + .46));
+  }
+  vec2 helixDeflect(vec3 point) {
+    vec2 axis = vec2(.70, .04);
+    return axis + torsion(-point.z) * (point.xy - axis) + foldedMotion(point.z);
+  }
+`;
+
+export function spectralCoat(material: MeshPhysicalMaterial, spectrum: Spectrum, family: 'time' | 'core' | 'glass' | 'silver') {
+  const base = material.onBeforeCompile;
+  const cache = material.customProgramCacheKey();
+  const local = family === 'core' || family === 'glass';
+  const gain = { time: 1.06, core: .91, glass: .61, silver: .49 }[family];
+  material.customProgramCacheKey = () => `${cache}:spectral-${family}`;
+  material.onBeforeCompile = (shader, renderer) => {
+    base(shader, renderer);
+    Object.assign(shader.uniforms, spectrum);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 coatingPoint;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ncoatingPoint = position;');
+    const declarations = shader.fragmentShader.includes('uniform vec3 chromaFloor') ? '' : spectralUniforms;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 coatingPoint;
+        ${declarations}${thinFilm}`)
+      .replace('#include <opaque_fragment>', `
+        float filmFacing = abs(dot(normal, normalize(vViewPosition)));
+        vec3 filmPoint = coatingPoint * ${local ? 'vec3(2.35, 1.72, 2.21)' : 'vec3(.96, 1.57, .79)'};
+        float filmCurrent = filmPoint.x + filmPoint.z - chromaMotion.x * .32;
+        float filmThickness = 316.0 + 71.0 * sin(filmPoint.y + .48 * sin(filmCurrent));
+        float filmCrest = .5 + .5*sin(filmCurrent + .55*sin(filmPoint.y*1.28));
+        float filmRim = 1.0 - smoothstep(.13,.90,filmFacing);
+        vec3 filmColor = spectralFilm(filmFacing, filmThickness, filmCurrent * .41, chromaBody, chromaEdge, chromaLight);
+        float reflectionPlane = .5 + .5*sin(filmPoint.x*.83 - filmPoint.y*.93 + .86*sin(filmPoint.z));
+        float studioBand = smoothstep(.21, .83, reflectionPlane);
+        float filmMask = (.31 + .69 * filmRim) * (.29 + .71 * filmCrest * filmCrest) * chromaMotion.y;
+        float silverLight = dot(outgoingLight, vec3(.2126,.7152,.0722));
+        vec3 colorBand = mix(mix(chromaShadow,chromaBody,reflectionPlane), chromaEdge, studioBand*.72);
+        vec3 studioTint = mix(colorBand, filmColor, filmRim*.59);
+        float filmLuma = max(.07, dot(studioTint,vec3(.2126,.7152,.0722)));
+        float faceReflection = studioBand * smoothstep(.04,.24,silverLight) * ${local ? '.71' : '.64'} * chromaMotion.y;
+        float spread = min(.78, (faceReflection + filmMask) * ${(gain*cosmicControls.reflection).toFixed(4)});
+        outgoingLight = mix(outgoingLight, studioTint * (silverLight / filmLuma), spread);
+        outgoingLight += filmColor * filmMask * (.24 + .31 * min(1.35,silverLight));
+        ${family === 'glass' ? `
+          float ray = filmCurrent + filmPoint.y - (1.0-filmFacing) * chromaMotion.w;
+          float caustic = pow(.5+.5*cos(ray*2.1 + .7*sin(ray)), 8.0);
+          outgoingLight += mix(chromaBody,chromaLight,caustic*.44) * (.027 + .19*caustic*filmRim) * chromaMotion.y;
+        ` : ''}
+        #include <opaque_fragment>`);
+  };
+  return material;
+}
 
 function sculptureFinish(material: MeshPhysicalMaterial, light: LogoLight) {
   const applySatin = material.onBeforeCompile;
@@ -165,6 +240,7 @@ function nodeRadiance(light: LogoLight) {
 
 export function livingHelix(
   material: MeshPhysicalMaterial, motion: HelixMotion, reflex: number,
+  spectrum: Spectrum,
   stageLight?: { value: number },
   growth?: { value: number },
   taper = false,
@@ -174,46 +250,32 @@ export function livingHelix(
   material.onBeforeCompile = (shader, renderer) => {
     onBeforeCompile(shader, renderer);
     shader.uniforms.helixMotion = motion;
+    Object.assign(shader.uniforms, spectrum);
     shader.uniforms.helixReflex = { value: reflex };
     shader.uniforms.dnaLight = stageLight ?? { value: 1 };
     shader.uniforms.dnaGrowth = growth ?? { value: 100 };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        uniform vec3 helixMotion;
-        varying float helixDepth;
+        varying float helixDepth, helixSide;
         ${taper ? 'attribute vec3 _dna_center; uniform float dnaGrowth;' : ''}
-        mat2 torsion(float depth) {
-          float anchored = smoothstep(3.3,6.0,depth) * (1.0-smoothstep(16.8,20.4,depth));
-          float angle = .059 * anchored * helixMotion.x * sin(depth*.43 - helixMotion.z*.44 + .7);
-          float s = sin(angle), c = cos(angle);
-          return mat2(c,-s,s,c);
-        }
-        vec2 foldedMotion(float z) {
-          float depth = -z;
-          float anchored = smoothstep(2.85, 5.7, depth) * (1.0 - smoothstep(16.5, 20.7, depth));
-          float d = (depth - helixMotion.y) * .55;
-          float wake = exp(-d * d);
-          float phase = depth * .66 - helixMotion.z * .86;
-          return anchored * helixMotion.x * (.47 + .53 * wake)
-            * vec2(.031 * sin(phase), .024 * cos(phase * .92 + .46));
-        }`)
+        ${helixDeformation}`)
       .replace('#include <morphnormal_vertex>', `#include <morphnormal_vertex>
         vec2 bend = (foldedMotion(position.z + .04) - foldedMotion(position.z - .04)) * 12.5;
         objectNormal.xy = torsion(-position.z) * objectNormal.xy;
         objectNormal.z -= dot(objectNormal.xy, bend);`)
       .replace('#include <morphtarget_vertex>', `#include <morphtarget_vertex>
         helixDepth = -transformed.z;
+        helixSide = transformed.x - .70;
         ${taper ? 'transformed += _dna_center * (1.0 - smoothstep(0.0, .73, dnaGrowth - helixDepth));' : ''}
-        vec2 axis = vec2(.70, .04);
-        transformed.xy = axis + torsion(helixDepth) * (transformed.xy - axis);
-        transformed.xy += foldedMotion(transformed.z);`);
+        transformed.xy = helixDeflect(transformed);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform vec3 helixMotion;
         uniform float helixReflex;
         uniform float dnaLight;
         uniform float dnaGrowth;
-        varying float helixDepth;`)
+        varying float helixDepth, helixSide;
+        ${spectralUniforms}`)
       .replace('#include <opaque_fragment>', `
         float revealDistance = dnaGrowth - helixDepth;
         if (revealDistance < 0.0) discard;
@@ -223,7 +285,15 @@ export function livingHelix(
         float contour = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
         float grazing = smoothstep(.27,.78,contour);
         outgoingLight *= 1.0 + crestWave * (.11 + .41 * grazing) * helixReflex;
-        outgoingLight += vec3(.62) * crestWave * grazing * (.061 * helixReflex);
+        float current = helixDepth*.64 - chromaMotion.x*.74;
+        float lead = .5 + .5*cos(current + sin(helixSide*2.6));
+        float flow = lead*lead*lead*lead;
+        float pathway = smoothstep(.06,.33,abs(helixSide));
+        float bio = (.25 + .57*flow + .37*crestWave) * (.39 + .61*grazing) * (.59 + .41*pathway);
+        vec3 lumen = mix(chromaBody,chromaEdge,.56 + .27*sin(current*.55));
+        vec3 reflectionDye = mix(vec3(.62,.90,.94), vec3(.84,1.0,1.0), flow);
+        outgoingLight *= mix(vec3(1.0), reflectionDye, min(.88, helixReflex * chromaMotion.z * 1.5));
+        outgoingLight += lumen * bio * chromaMotion.z * (.35 + .43*helixReflex);
         float form = smoothstep(0.0, .83, revealDistance);
         outgoingLight *= dnaLight * form;
         diffuseColor.a *= form;
@@ -233,8 +303,9 @@ export function livingHelix(
 }
 
 export function materials(
-  logoLight: LogoLight = { value: new Vector2() },
-  helixMotion: HelixMotion = { value: new Vector3() },
+  logoLight: LogoLight,
+  helixMotion: HelixMotion,
+  spectrum: Spectrum,
 ) {
   const titanium = satin(new MeshPhysicalMaterial({
     color: 0xbcbcbc, metalness: .93, roughness: .35,
@@ -247,9 +318,9 @@ export function materials(
   const lamella = livingHelix(satin(new MeshPhysicalMaterial({
     color: 0x969595, metalness: .91, roughness: .38,
     clearcoat: .09, clearcoatRoughness: .43, side: DoubleSide, envMapIntensity: .76,
-  })), helixMotion, .94);
+  })), helixMotion, .94, spectrum);
   const membrane = livingHelix(new MeshPhysicalMaterial({ color: 0x62666a, metalness: .82, roughness: .39,
-    clearcoat: .07, side: DoubleSide, envMapIntensity: .81 }), helixMotion, .67);
+    clearcoat: .07, side: DoubleSide, envMapIntensity: .81 }), helixMotion, .67, spectrum);
   const nickel = new MeshPhysicalMaterial({
     color: 0xe3eaf6, metalness: .39, roughness: .25, envMapIntensity: 1.41,
     emissive: 0xa5b4ca, emissiveIntensity: .11, clearcoat: .66, clearcoatRoughness: .2,

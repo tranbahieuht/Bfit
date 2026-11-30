@@ -4,6 +4,7 @@ import {
 import { randomSequence, TAU } from './geometry';
 import { ease } from './camera';
 import { cosmicControls, type CosmicQuality } from './cosmic-controls';
+import { spectralUniforms, type Spectrum } from './spectrum';
 
 type Orbit = {
   depth: number;
@@ -77,10 +78,10 @@ function foldGeometry() {
   return geometry;
 }
 
-function foldedSpace() {
+function foldedSpace(spectrum: Spectrum) {
   const material = new ShaderMaterial({
     transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true,
-    uniforms: { presence: { value: 0 }, time: { value: 0 }, pointer: { value: new Vector2() },
+    uniforms: { ...spectrum, presence: { value: 0 }, time: { value: 0 }, pointer: { value: new Vector2() },
       complexity: { value: 1 } },
     vertexShader: /* glsl */`
       attribute vec4 fold;
@@ -104,6 +105,7 @@ function foldedSpace() {
       uniform float presence, time, complexity;
       varying vec4 surface;
       varying vec3 eyePoint;
+      ${spectralUniforms}
       float bell(float x) { return exp(-x*x); }
       void main() {
         float phase = surface.x * 6.2831853;
@@ -113,8 +115,9 @@ function foldedSpace() {
         float falloff = smoothstep(.0, .28, across) * (1.0 - smoothstep(.72, 1.0, across));
         float distance = -eyePoint.z;
         float depth = smoothstep(1.2, 4.2, distance) * (1.0 - .63 * smoothstep(14.0, 43.0, distance));
-        float silver = .34;
-        float coverage = .13 * (.34 + .66 * wing);
+        float highlight = .29 + .21*wing;
+        float colorBand = .50 + .50*sin(phase + across*3.0);
+        float coverage = .15 * (.34 + .66 * wing);
         if (surface.w > .5) {
           vec3 inward = normalize(cross(dFdx(eyePoint), dFdy(eyePoint)));
           float grazing = 1.0 - abs(dot(inward, normalize(eyePoint)));
@@ -122,10 +125,12 @@ function foldedSpace() {
           float lip = bell((across - crest) / .155);
           float bank = bell((across - crest - .20) / .27);
           float winding = .83 + .17 * cos(phase * 3.0 - time * .19);
-          silver = mix(.105, .60, lip * (.68 + .32 * grazing));
+          highlight = mix(.07, .52, lip * (.63 + .37 * grazing));
+          colorBand = .50 + .50*sin(phase + across * 4.9 + grazing * .8 * chromaMotion.w);
           coverage = (.069 * bank + .27 * lip * shade) * winding * (.68 + .32 * sin(phase + .66));
         } else coverage *= complexity;
-        gl_FragColor = vec4(vec3(silver), falloff * coverage * depth * surface.z * presence);
+        vec3 light = mix(mix(chromaBody, chromaEdge, colorBand), chromaLight, highlight);
+        gl_FragColor = vec4(light, falloff * coverage * depth * surface.z * presence);
         #include <colorspace_fragment>
       }`,
   });
@@ -145,7 +150,7 @@ const locations = [
   { xyz: [1.61, .02, -90.6], scale: .94, bank: -.17, range: [.816,.899,.948,.992], light: 1.09 },
 ] as const;
 
-function dustField() {
+function dustField(spectrum: Spectrum) {
   const roll = randomSequence(1829);
   const position: number[] = [];
   const seeds: number[] = [];
@@ -167,18 +172,19 @@ function dustField() {
   geometry.setAttribute('seed', new Float32BufferAttribute(seeds, 2));
   const material = new ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: { presence: { value: 0 }, time: { value: 0 }, ratio: { value: 1 }, pointer: { value: new Vector2() },
+    uniforms: { ...spectrum, presence: { value: 0 }, time: { value: 0 }, ratio: { value: 1 }, pointer: { value: new Vector2() },
       speed: { value: cosmicControls.dustSpeed } },
     vertexShader: /* glsl */`
       attribute vec2 seed;
       uniform float time, ratio, speed;
       uniform vec2 pointer;
-      varying float light, focus;
+      varying float light, focus, hue;
       void main() {
         vec3 p = position;
         float phase = seed.x * 6.283 + time * speed * (.62 + .89 * seed.y);
-        p.x += .37 * cos(phase) + .19 * sin(p.z * .31 + time * speed * .72);
-        p.y += .19 * sin(phase * .76 + p.x * .27) + .13 * cos(p.x * .51 + p.z * .33);
+        float stream = p.z * .31 + time * speed * .72;
+        p.xy += vec2(.37,.19) * vec2(cos(phase),sin(phase*.76));
+        p.xy += vec2(.31*sin(.51*p.y + stream), .20*cos(.51*p.x - stream));
         p.z += .45 * sin(phase + .5);
         vec4 eye = modelViewMatrix * vec4(p, 1.0);
         float depth = -eye.z;
@@ -187,27 +193,30 @@ function dustField() {
         float near = 1.0 - smoothstep(3.5, 10.0, depth);
         float focusDistance = (depth - 11.0) * .085;
         focus = exp(-focusDistance * focusDistance);
-        light = (.085 + .20 * seed.y * seed.y) * smoothstep(1.6, 6.5, depth)
+        hue = fract(seed.x * 2.31 + .13 * sin(phase));
+        light = (.09 + .33 * seed.y * seed.y) * smoothstep(1.4, 5.8, depth)
           * (1.0 - smoothstep(19.0, 40.0, depth)) * (.68 + .32 * focus);
         gl_PointSize = max(1.0, ratio * (1.35 + 1.27 * seed.x + 1.6 * near));
         gl_Position = projectionMatrix * eye;
       }`,
     fragmentShader: /* glsl */`
       uniform float presence;
-      varying float light, focus;
+      varying float light, focus, hue;
+      ${spectralUniforms}
       void main() {
         vec2 q = (gl_PointCoord - .5) * 2.0;
         float softness = exp(-(4.6 - 1.6*focus) * dot(q,q)) * (1.0 - smoothstep(.31, 1.0, length(q)));
-        gl_FragColor = vec4(vec3(.52), softness * presence * light);
+        vec3 tint = mix(mix(chromaBody, chromaEdge, hue), chromaLight, .32 + .52*focus);
+        gl_FragColor = vec4(tint, softness * presence * light);
         #include <colorspace_fragment>
       }`,
   });
   return new Points(geometry, material);
 }
 
-export function cosmicField() {
-  const template = foldedSpace();
-  const dust = dustField();
+export function cosmicField(spectrum: Spectrum) {
+  const template = foldedSpace(spectrum);
+  const dust = dustField(spectrum);
   const group = new Group().add(dust);
   const uniforms = template.material.uniforms;
   const stations = locations.map((location, index) => {

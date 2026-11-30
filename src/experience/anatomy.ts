@@ -1,11 +1,12 @@
 import {
-  type BufferGeometry, type Curve, DoubleSide, Float32BufferAttribute, Group, IcosahedronGeometry,
-  InstancedMesh, Mesh, MeshPhysicalMaterial, Object3D, Vector3, Vector4,
+  BufferGeometry, type Curve, DoubleSide, Float32BufferAttribute, Group, IcosahedronGeometry,
+  InstancedMesh, LineSegments, Mesh, MeshPhysicalMaterial, Object3D, ShaderMaterial, Vector3, Vector4,
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bezier, foilRibbon, helixPoint, logoPoint, randomSequence, ribbon, spline, TAU, timelinePoint, v } from './geometry';
+import { bezier, foilRibbon, helixPoint, logoPoint, parametric, randomSequence, ribbon, spline, TAU, timelinePoint, v } from './geometry';
 import { bendMaterial, growthMaterial, microSurface } from './kinetic-material';
-import type { Palette } from './materials';
+import { helixDeformation, spectralCoat, type HelixMotion, type Palette } from './materials';
+import { spectralUniforms, type Spectrum } from './spectrum';
 import type { Quality } from './sculptures';
 import { ease } from './camera';
 
@@ -50,7 +51,69 @@ function growingMesh(group: Group, branches: Branch[], metal: MeshPhysicalMateri
   return meshOf(group, pieces, growthMaterial(metal, reach));
 }
 
-export function connectivePassages(palette: Palette, quality: Quality) {
+function helixTraces(spectrum: Spectrum, helixMotion: HelixMotion) {
+  const positions: number[] = [];
+  const attributes: number[] = [];
+  const rows = 104;
+  for (let lane = 0; lane < 4; lane++) {
+    const strand = lane % 2;
+    for (let i = 0; i < rows; i++) {
+      for (const step of [i, i+1]) {
+        const t = .088 + .86*step/rows;
+        const point = helixPoint(t, strand);
+        const angle = t * TAU * 2.26 + Math.PI*strand + .27;
+        const lift = (lane < 2 ? .047 : .159) * Math.sin(Math.PI*(step/rows))**.44;
+        positions.push(point.x + lift*Math.cos(angle+.53), point.y + lift*Math.sin(angle+.53), point.z);
+        attributes.push(t, .27*lane);
+      }
+    }
+  }
+  const geometry = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(positions, 3))
+    .setAttribute('trace', new Float32BufferAttribute(attributes, 2));
+  const material = new ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: {...spectrum, helixMotion, reveal: {value: 0}, limit: {value: 0}},
+    vertexShader: /* glsl */`
+      ${helixDeformation}
+      attribute vec2 trace;
+      varying vec3 route;
+      void main() {
+        vec3 point = position;
+        point.xy = helixDeflect(point);
+        vec4 eye = modelViewMatrix * vec4(point, 1.0);
+        route = vec3(trace, -eye.z);
+        gl_Position = projectionMatrix * eye;
+      }`,
+    fragmentShader: /* glsl */`
+      ${spectralUniforms}
+      uniform float reveal, limit;
+      varying vec3 route;
+      void main() {
+        float wave = fract(2.89*route.x - chromaMotion.x*.33 + route.y);
+        float peak = smoothstep(.67,.919,wave) * (1.0 - smoothstep(.938,1.0,wave));
+        float tail = smoothstep(.094,.159,route.x) * (1.0-smoothstep(.84,.946,route.x));
+        float optical = smoothstep(1.4,3.0,route.z) * (1.0 - smoothstep(14.0,21.0,route.z));
+        vec3 emission = mix(mix(chromaBody,chromaEdge,route.y),chromaLight,peak*.66);
+        float growing = smoothstep(0.0, .065, limit - route.x);
+        gl_FragColor = vec4(emission, (.082+.79*peak)*tail*optical*reveal*growing*min(1.18,chromaMotion.z));
+        #include <colorspace_fragment>
+      }`,
+  });
+  const lines = new LineSegments(geometry, material);
+  return {
+    lines,
+    update(progress: number, detail: number, reach: number) {
+      lines.visible = progress > .076 && progress < .286;
+      if (!lines.visible) return;
+      geometry.setDrawRange(0, (detail > .68 ? 8 : 4)*rows);
+      material.uniforms.limit.value = (reach-.82)/20.54;
+      material.uniforms.reveal.value = ease(.076,.110,progress) * (1-ease(.239,.286,progress));
+    },
+    dispose() { lines.removeFromParent(); geometry.dispose(); material.dispose(); },
+  };
+}
+
+export function connectivePassages(palette: Palette, quality: Quality, spectrum: Spectrum, helixMotion: HelixMotion) {
   const group = new Group();
   const aperture: Branch[] = [];
   for (let i=0;i<(quality.detail>=27?18:10);i++){
@@ -108,20 +171,46 @@ export function connectivePassages(palette: Palette, quality: Quality) {
       width: (t) => .0034 + (.021 + (i % 3) * .007) * Math.sin(Math.PI * t) ** .9 });
   }
   const timeReach = { value: 0 };
-  const timeMetal = palette.titanium.clone();
+  const timeMetal = spectralCoat(palette.titanium.clone(), spectrum, 'time');
   timeMetal.envMapIntensity = .90;
   const converging = growingMesh(group, timeBranches, timeMetal, timeReach, quality.detail);
+  const echoes: BufferGeometry[] = [];
+  const echoFinish = palette.fiber.clone();
+  echoFinish.transparent = true;
+  echoFinish.forceSinglePass = true;
+  echoFinish.depthWrite = false;
+  echoFinish.metalness = .40;
+  echoFinish.envMapIntensity = .54;
+  for (let strand = 0; strand < 2; strand++) {
+    const helix = parametric((t) => {
+      const p = helixPoint(t, strand);
+      return p.set(.63*p.x - 3.45 + 1.1*t, .72*p.y + 1.68 - .32*t, -.9*p.x - 11.6 - 16.2*t);
+    });
+    echoes.push(foilRibbon(helix, 128, 11, (t) => .075 + .18*Math.sin(Math.PI*t)**2, 1.14));
+  }
+  const distantDNA = meshOf(group, echoes, echoFinish);
+  const traces = helixTraces(spectrum, helixMotion);
+  group.add(traces.lines);
   return {
     group,
-    update(p: number, legacyAperture = true) {
+    update(t: number, p: number, detail: number, dnaGrowth?: number) {
+      const legacyAperture = dnaGrowth === undefined;
       micro.visible=legacyAperture && p>.029 && p<.114;
       apertureReach.value=1.18*ease(.030,.081,p);
       neural.visible = p > .208 && p < .396;
       converging.visible = p > .376 && p < .601;
       neuralReach.value = 1.17 * ease(.208,.323,p);
       timeReach.value = 1.16 * ease(.377,.490,p);
+      traces.update(p, detail, dnaGrowth ?? 22);
+      distantDNA.visible = detail > .60 && p > .089 && p < .258;
+      if (distantDNA.visible) {
+        echoFinish.color.copy(spectrum.chromaBody.value).lerp(spectrum.chromaLight.value, .16);
+        echoFinish.emissive.copy(spectrum.chromaShadow.value);
+        echoFinish.opacity = .23*ease(.089,.127,p)*(1-ease(.208,.258,p));
+        distantDNA.rotation.y = .019 * Math.sin(t * .213);
+      }
     },
-    dispose() { apertureMetal.dispose(); neuralMetal.dispose(); timeMetal.dispose(); },
+    dispose() { apertureMetal.dispose(); neuralMetal.dispose(); timeMetal.dispose(); echoFinish.dispose(); traces.dispose(); },
   };
 }
 
@@ -153,7 +242,7 @@ function limb(origin: Vector3, axis: Vector3, length: number, roll: number) {
     tip.clone().add(v(.38*Math.sin(roll),.27*Math.cos(roll),.35)),tip);
 }
 
-export function neuralEnvironment(palette: Palette, quality: Quality) {
+export function neuralEnvironment(palette: Palette, quality: Quality, spectrum: Spectrum) {
   const group = new Group();
   const random = randomSequence(8441);
   const bodies: BufferGeometry[] = [];
@@ -163,13 +252,13 @@ export function neuralEnvironment(palette: Palette, quality: Quality) {
   const routes: { first: Curve<Vector3>; second?: Curve<Vector3>; portion: number; phase: number }[] = [];
   const clock = { value: new Vector4() };
   const flesh = bendMaterial(microSurface(new MeshPhysicalMaterial({
-    color: 0xa1a1a1, roughness: .40, metalness: .66, envMapIntensity: 1.03, side: DoubleSide,
-    clearcoat: .16, clearcoatRoughness: .41,
-  })), clock,'neural');
-  const mantle = bendMaterial(palette.graphite.clone(),clock,'neural');
+    color: 0xa1a1a1, roughness: .40, metalness: .42, envMapIntensity: 1.02, side: DoubleSide,
+    clearcoat: .19, clearcoatRoughness: .42, sheen: .37, sheenRoughness: .64,
+  })), clock,'neural',spectrum);
+  const mantle = bendMaterial(palette.graphite.clone(),clock,'neural',spectrum);
   mantle.color.setHex(0x3f4145);
   mantle.envMapIntensity = .94;
-  const strandMaterial = bendMaterial(palette.fiber.clone(),clock,'neural');
+  const strandMaterial = bendMaterial(palette.fiber.clone(),clock,'neural',spectrum);
   strandMaterial.color.setHex(0x79797e);
   strandMaterial.emissiveIntensity = .14;
   strandMaterial.transparent = true;
@@ -229,6 +318,10 @@ export function neuralEnvironment(palette: Palette, quality: Quality) {
     group,
     update(t: number, p: number, detail: number) {
       clock.value.set(t,24.8+18.2*ease(.279,.442,p),.95,.062);
+      flesh.sheenColor.copy(spectrum.chromaEdge.value);
+      mantle.emissive.copy(spectrum.chromaShadow.value);
+      mantle.emissiveIntensity = .16*spectrum.chromaMotion.value.z;
+      strandMaterial.emissive.copy(spectrum.chromaEdge.value);
       strandMaterial.opacity = detail * ease(.247,.279,p)*(1-ease(.421,.472,p));
       fringe.visible = strandMaterial.opacity > .003;
       sparks.count = Math.ceil(routes.length * detail);
@@ -241,7 +334,7 @@ export function neuralEnvironment(palette: Palette, quality: Quality) {
         const phase=object.position.z*.44-t*.57;
         object.position.x+=clock.value.w*.68*Math.sin(phase);
         object.position.y+=clock.value.w*.49*Math.cos(phase*1.37+.8);
-        object.scale.setScalar(.033*Math.sin(step*Math.PI)**2);
+        object.scale.setScalar((route.second ? .038 : .048)*Math.sin(step*Math.PI)**2);
         object.updateMatrix();
         sparks.setMatrixAt(i,object.matrix);
       }
