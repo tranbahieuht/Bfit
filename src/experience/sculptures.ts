@@ -2,7 +2,7 @@ import {
   type BufferGeometry, type Curve, Float32BufferAttribute, Group, IcosahedronGeometry, Mesh, PlaneGeometry, TorusGeometry, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { bezier, foilRibbon, helixLamella, helixPoint, infinityPoint, logoPoint, logoRibbons, parametric, ribbon, spline, TAU, v } from './geometry';
+import { bezier, foilRibbon, helixLamella, helixPoint, logoPoint, logoRibbons, parametric, ribbon, spline, TAU, v } from './geometry';
 import type { Palette } from './materials';
 
 export type Quality = { detail: number; sides: number; branches: number; threads: number; dpr: number };
@@ -244,15 +244,4 @@ export function connectiveFibers(material: Palette['graphite'], quality: Quality
   }
   batch(group, lines, material);
   return group;
-}
-
-export function recollection(palette: Palette, quality: Quality) {
-  const paths = [
-    parametric((t) => v((t - .5) * 3.8, Math.sin(t * TAU * 3.2) * .53, Math.cos(t * TAU * 3.2) * .53)),
-    parametric((t) => v((t - .5) * 3.8, -Math.sin(t * TAU * 3.2) * .53, -Math.cos(t * TAU * 3.2) * .53)),
-    parametric((t) => infinityPoint(t).sub(v(1.55, .08, -45.7))),
-    spline(v(-2.1, -1, -.8), v(-1.1, .8, 0), v(.15, -.26, .45), v(1.9, .15, -.6)),
-  ];
-  return paths.map((path, i) =>
-    new Mesh(ribbon(path, quality.detail * 4, quality.sides, i === 2 ? .13 : .031, .023, 0, i === 2), i === 2 ? palette.graphite : palette.fiber));
 }

@@ -1,4 +1,8 @@
-# BFit Rebirth 2.0
+# BFit Living Canvas
+
+The opening uses a right-weighted sculpture at landscape sizes and a stacked portrait composition. [camera.ts](../../src/experience/camera.ts) and [opening.css](../../src/app/opening.css) share the opening frame. [currents.ts](../../src/experience/currents.ts) builds the translucent streams at their scene coordinates. Body and Time take guide points from their subjects. Mind and BANA keep signals attached to sampled paths with the same deformation as the surfaces. The distant matte, atmospheric banks, currents, signals, and reflection lighting run on the same clock with different rates.
+
+High targets a 60 Hz idle cadence, Balanced 30 Hz, and Low 20 Hz. A visible page keeps the ambient clock running through membership. Active scroll follows available animation frames regardless of these idle rates. A hidden document stops rendering and resumes from its previous ambient time.
 
 ## Visual controls
 
@@ -25,13 +29,13 @@ One renderer draws a distant sky, atmospheric sheets in world space, and the ope
 
 ## Capture and QA
 
-Install Playwright outside the production dependencies and set `BFIT_PLAYWRIGHT_PATH` to its package directory if it is unavailable from this workspace. Run `npm run build` and serve the static export with `npm run preview -- --listen 3047`. Build commit `ba63bbd` in a separate checkout and serve that export on port 3061 for the baseline.
+Install Playwright outside the production dependencies and set `BFIT_PLAYWRIGHT_PATH` to its package directory if it is unavailable from this workspace. Run `npm run build` and serve the static export with `npm run preview -- --listen 3047`. Build Rebirth 2.0 at commit `52461bf` in a separate checkout and serve that export on port 3064 for the baseline.
 
 ```powershell
-node tools/visual/benchmark.cjs http://127.0.0.1:3061/ review/rebirth-2/before
-node tools/visual/benchmark.cjs http://127.0.0.1:3047/ review/rebirth-2/after
-node tools/visual/benchmark.cjs http://127.0.0.1:3047/ review/rebirth-2/recordings --record
-node tools/visual/smoke.cjs http://127.0.0.1:3047/ review/rebirth-2/smoke.json
+node tools/visual/benchmark.cjs http://127.0.0.1:3064/ review/living-canvas/reference
+node tools/visual/benchmark.cjs http://127.0.0.1:3047/ review/living-canvas/after
+node tools/visual/benchmark.cjs http://127.0.0.1:3047/ review/living-canvas/recordings --record
+node tools/visual/smoke.cjs http://127.0.0.1:3047/ review/living-canvas/smoke.json
 ```
 
 Run each profile in isolation with the same browser and power mode. The benchmark saves frame statistics and 14 matched views per layout. The recording command saves the opening and a full forward and reverse pass. GPU timer results depend on `EXT_disjoint_timer_query_webgl2`. Texture storage estimates cover recognized 2D formats. JavaScript shader submission timings measure calls into WebGL. Mobile viewport testing uses desktop Chrome touch emulation.

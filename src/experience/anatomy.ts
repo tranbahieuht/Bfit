@@ -203,7 +203,7 @@ export function connectivePassages(palette: Palette, quality: Quality, spectrum:
       neuralReach.value = 1.17 * ease(.208,.323,p);
       timeReach.value = 1.16 * ease(.377,.490,p);
       neuralMetal.opacity = .63 * (1-.72*ease(.303,.381,p));
-      timeMetal.opacity = .58 * (1-.71*ease(.451,.550,p));
+      timeMetal.opacity = .58 * (1-.78*ease(.432,.493,p));
       traces.update(p,detail,dnaGrowth ?? 22);
       distantDNA.visible = detail > .60 && p > .089 && p < .258;
       if (distantDNA.visible) {

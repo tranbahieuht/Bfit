@@ -29,7 +29,7 @@ export const cosmicControls = {
 export const cosmicQuality = [
   { name: 'low', dust: .41, secondary: .56, idleInterval: 50 },
   { name: 'balanced', dust: .71, secondary: .79, idleInterval: 33.33 },
-  { name: 'high', dust: 1, secondary: 1, idleInterval: 33.33 },
+  { name: 'high', dust: 1, secondary: 1, idleInterval: 16.67 },
 ] as const;
 
 export type CosmicQuality = typeof cosmicQuality[number];

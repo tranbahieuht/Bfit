@@ -8,6 +8,7 @@ function dustField(spectrum: Spectrum) {
   const roll = randomSequence(1829);
   const position: number[] = [];
   const seeds: number[] = [];
+  const order: number[] = [];
   // Interleave each bank so all regions keep coverage when the draw range is reduced.
   for (let i = 0; i < cosmicControls.dustPerBank; i++) {
     for (let j = 0; j < 10; j++) {
@@ -18,19 +19,23 @@ function dustField(spectrum: Spectrum) {
       position.push(Math.cos(theta) * density * radius + .6 * Math.sin(j * 2.2),
         Math.sin(theta) * density * 2.12 + .37 * Math.cos(j * 1.9), depth);
       seeds.push(roll(), roll());
+      order.push(i/cosmicControls.dustPerBank);
     }
   }
 
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
   geometry.setAttribute('seed', new Float32BufferAttribute(seeds, 2));
+  geometry.setAttribute('order', new Float32BufferAttribute(order, 1));
   const material = new ShaderMaterial({
     transparent: true, depthWrite: false,
     uniforms: { ...spectrum, presence: { value: 0 }, time: { value: 0 }, ratio: { value: 1 }, pointer: { value: new Vector2() },
+      density: { value: 1 },
       speed: { value: cosmicControls.dustSpeed } },
     vertexShader: /* glsl */`
       attribute vec2 seed;
-      uniform float time, ratio, speed;
+      attribute float order;
+      uniform float time, ratio, speed, density;
       uniform vec2 pointer;
       varying float light, focus, hue;
       void main() {
@@ -49,7 +54,8 @@ function dustField(spectrum: Spectrum) {
         focus = exp(-focusDistance * focusDistance);
         hue = fract(seed.x * 2.31 + .13 * sin(phase));
         light = (.09 + .33 * seed.y * seed.y) * smoothstep(1.4, 5.8, depth)
-          * (1.0 - smoothstep(19.0, 40.0, depth)) * (.68 + .32 * focus);
+          * (1.0 - smoothstep(19.0, 40.0, depth)) * (.68 + .32 * focus)
+          * (1.0-smoothstep(density-.12,density,order));
         gl_PointSize = max(1.0, ratio * (1.35 + 1.27 * seed.x + 1.6 * near));
         gl_Position = projectionMatrix * eye;
       }`,
@@ -72,11 +78,15 @@ export function cosmicField(spectrum: Spectrum) {
   const dust = dustField(spectrum);
   const group = new Group().add(dust);
   const uniforms = dust.material.uniforms;
+  let targetDensity = 1;
+  let previous = -1;
+  let drawCount = 0;
   return {
     group,
     resize(ratio: number, mode: CosmicQuality) {
       uniforms.ratio.value = Math.min(ratio, 1.8);
-      dust.geometry.setDrawRange(0, Math.round(cosmicControls.dustPerBank * mode.dust) * 10);
+      targetDensity = mode.dust;
+      if (previous < 0) uniforms.density.value = targetDensity;
     },
     update(t: number, progress: number, x: number, y: number, entrance: number) {
       const light = (.53 + .34 * ease(.055,.164,progress)) * (.04+.96*(1-ease(.919,.979,progress))) * entrance;
@@ -84,6 +94,14 @@ export function cosmicField(spectrum: Spectrum) {
       uniforms.presence.value = light;
       uniforms.time.value = t;
       uniforms.pointer.value.set(x,-y);
+      const blend = -Math.expm1(-Math.min(.065,Math.max(0,t-previous))/.42);
+      previous = t;
+      uniforms.density.value += (targetDensity-uniforms.density.value)*blend;
+      const count = Math.ceil(uniforms.density.value*cosmicControls.dustPerBank)*10;
+      if (count !== drawCount) {
+        drawCount = count;
+        dust.geometry.setDrawRange(0,count);
+      }
     },
     dispose() {
       group.removeFromParent();

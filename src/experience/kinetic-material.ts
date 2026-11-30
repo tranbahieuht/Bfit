@@ -3,10 +3,20 @@ import { spectralUniforms, type Spectrum } from './spectrum';
 
 export type MotionUniform = { value: Vector4 };
 
+export const tissueRates = { neural: [.44,.71], time: [.64,.37], core: [1.8,.49] } as const;
+export const tissueFlow = /* glsl */`
+  vec2 tissueBend(float z, float time, vec2 rates, float amplitude) {
+    float phase=z*rates.x-time*rates.y;
+    float swell=z*rates.x*.38+time*.147;
+    return amplitude*(vec2(.61*sin(phase),.46*cos(phase*1.37+.8))
+      +vec2(.23*sin(swell+.6),.16*cos(swell-.2)));
+  }
+`;
+
 // Coordinates are shared by adjoining meshes so a junction moves with its stem.
-export function bendMaterial(material: MeshPhysicalMaterial, motion: MotionUniform, family: 'neural' | 'time' | 'core', spectrum: Spectrum) {
+export function bendMaterial(material: MeshPhysicalMaterial, motion: MotionUniform, family: keyof typeof tissueRates, spectrum: Spectrum) {
   const base = material.onBeforeCompile;
-  const period = family === 'core' ? 1.8 : family === 'time' ? .64 : .44;
+  const rates = tissueRates[family].map((n)=>n.toFixed(2)).join(',');
   const response = family === 'neural' ? .075 : family === 'time' ? .055 : .092;
   material.customProgramCacheKey = () => `bfit-bend-${family}-${base.toString()}`;
   material.onBeforeCompile = (shader, renderer) => {
@@ -17,9 +27,9 @@ export function bendMaterial(material: MeshPhysicalMaterial, motion: MotionUnifo
       .replace('#include <common>', `#include <common>
         uniform vec4 surfaceMotion;
         varying float anatomyDepth;
+        ${tissueFlow}
         vec2 bendAt(float depth) {
-          float phase = depth * ${period.toFixed(2)} - surfaceMotion.x * .57;
-          return surfaceMotion.w * vec2(.68 * sin(phase), .49 * cos(phase * 1.37 + .8));
+          return tissueBend(depth,surfaceMotion.x,vec2(${rates}),surfaceMotion.w);
         }`)
       .replace('#include <morphnormal_vertex>', `#include <morphnormal_vertex>
         vec2 slope = (bendAt(position.z + .045) - bendAt(position.z - .045)) / .09;

@@ -3,9 +3,10 @@
 }
 
 .hero-panel {
-  --hero-center: clamp(37svh, calc(30svh + 12vw), 40.1svh);
-  --hero-width: min(96vw, clamp(74svh, calc(140svh - 255px), 97.2svh));
-  --hero-gap: clamp(7px, 1.35svh, 16px);
+  --hero-center: 40.5svh;
+  --hero-x: 51.4%;
+  --hero-width: min(94vw, clamp(64svh, calc(140svh - 255px), 86svh));
+  --hero-gap: clamp(14px, 3svh, 26px);
   position: sticky;
   height: 100svh;
   min-height: 0;
@@ -17,7 +18,7 @@
   position: absolute;
   width: var(--hero-width);
   aspect-ratio: 1200 / 935;
-  left: 50%;
+  left: var(--hero-x);
   top: var(--hero-center);
   transform: translate(-50%, -50%);
   pointer-events: none;
@@ -45,7 +46,7 @@
 }
 
 .hero-title {
-  --hero-track: .38em;
+  --hero-track: .26em;
   color: #f0efec;
   font: 380 clamp(2.4rem, min(9.6vw, 8.35svh), 5.4rem)/1 var(--heading);
   letter-spacing: calc(var(--hero-track) + (1 - var(--opening-title, 1)) * .19em);
@@ -64,6 +65,30 @@
   text-indent: .34em;
   opacity: var(--opening-tagline, 1);
   transform: translateY(calc((1 - var(--opening-tagline-rise, 1)) * 9px));
+}
+
+@media (min-width: 900px) and (min-aspect-ratio: 5/4) {
+  .hero-panel {
+    --hero-x: 66.5%;
+    --hero-center: 48.4svh;
+    --hero-width: clamp(61svh, calc(122svh - 214px), 84.5svh);
+    --signature-x: clamp(62px, 9.5vw, 166px);
+    --signature-y: 54%;
+  }
+  .hero-copy {
+    inset: var(--signature-y) auto auto var(--signature-x);
+    transform: translateY(-50%);
+    text-align: left;
+    justify-items: start;
+    gap: clamp(24px, 4.2svh, 43px);
+  }
+  .hero-title {
+    --hero-track: .195em;
+    font-size: clamp(3.15rem, min(8.1vw, 11.8svh), 8rem);
+    text-indent: 0;
+    margin-left: -.045em;
+  }
+  .hero-tagline { text-indent: 0; }
 }
 
 .scroll-prompt {
@@ -125,22 +150,22 @@ html[data-opening="pending"] {
 html[data-opening="pending"] .hero-plate { opacity: .36; }
 
 .journey-ui[data-chapter="origin"] .visual-world::before {
-  background: #080a14 url('../../public/cgi/universe/nebula.webp') center / cover;
+  background: #080a14 url('../../public/cgi/canvas/nebula.webp') center / cover;
 }
 
 @media (max-aspect-ratio: 7/9) {
   .journey-ui[data-chapter="origin"] .visual-world::before {
-    background-image: url('../../public/cgi/universe/nebula-portrait.webp');
+    background-image: url('../../public/cgi/canvas/nebula-portrait.webp');
   }
 }
 
 .journey-ui[data-engine="static"]:is([data-chapter="body"],[data-chapter="mind"],[data-chapter="time"],[data-chapter="bana"]) .visual-world::before {
   background: linear-gradient(0deg,#08090c 2%,#08090c8c 30%,transparent 70%), var(--chapter-atmosphere) center 44% / cover;
 }
-.journey-ui[data-engine="static"][data-chapter="body"] { --chapter-atmosphere: url('../../public/cgi/universe/sky-body.webp'); }
-.journey-ui[data-engine="static"][data-chapter="mind"] { --chapter-atmosphere: url('../../public/cgi/universe/sky-mind.webp'); }
-.journey-ui[data-engine="static"][data-chapter="time"] { --chapter-atmosphere: url('../../public/cgi/universe/sky-time.webp'); }
-.journey-ui[data-engine="static"][data-chapter="bana"] { --chapter-atmosphere: url('../../public/cgi/universe/sky-bana.webp'); }
+.journey-ui[data-engine="static"][data-chapter="body"] { --chapter-atmosphere: url('../../public/cgi/canvas/sky-body.webp'); }
+.journey-ui[data-engine="static"][data-chapter="mind"] { --chapter-atmosphere: url('../../public/cgi/canvas/sky-mind.webp'); }
+.journey-ui[data-engine="static"][data-chapter="time"] { --chapter-atmosphere: url('../../public/cgi/canvas/sky-time.webp'); }
+.journey-ui[data-engine="static"][data-chapter="bana"] { --chapter-atmosphere: url('../../public/cgi/canvas/sky-bana.webp'); }
 
 .journey-ui[data-chapter="origin"] .site-header {
   background: linear-gradient(#080916ab,#08091649 52%,#08091600);
@@ -148,7 +173,7 @@ html[data-opening="pending"] .hero-plate { opacity: .36; }
 .journey-ui .nav-inner { width: calc(100% - 2 * clamp(21px,4.25vw,76px)); }
 .journey-ui .wordmark img { width: 25px; height: 23px; filter: grayscale(1); }
 .journey-ui .wordmark span { font-weight: 530; font-size: .875rem; letter-spacing: .3em; }
-.journey-ui .navigation { color: #c4c2bf; }
+.journey-ui .navigation { color: #dedce1; }
 .journey-ui .reading-progress { background: #dddddd19; }
 .journey-ui[data-chapter="origin"] .reading-progress {
   background: linear-gradient(90deg, #dddddd19, transparent 37% 63%, #dddddd19);

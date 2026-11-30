@@ -13,9 +13,10 @@ import { lightStudio, materials } from './materials';
 import { loadOpeningDNA, loadOpeningLogo, type OpeningQuality } from './opening-assets';
 import { openingLook, prepareFoil } from './opening-look';
 import { followScroll, openingPose } from './opening-motion';
-import { connectiveFibers, dna, logo, recollection, type Quality } from './sculptures';
+import { connectiveFibers, dna, logo, type Quality } from './sculptures';
 import { createSpectrum } from './spectrum';
 import { spatialAssets } from './spatial-assets';
+import { currents } from './currents';
 
 // Scroll, key, edge, fill, environment angle, fog, exposure.
 const studio = [
@@ -145,17 +146,14 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     closing.group.position.set(1.63, .02, -91.2);
     return { group: new Group().add(closing.group), closing };
   });
-  const recollect = deferredShot(world, () => {
-    const memory = recollection(palette, quality);
-    return { group: new Group().add(...memory), memory };
-  });
   const backlight = atmosphere(colors, invalidate);
   const assets = spatialAssets(renderer,camera,world,colors,invalidate);
-  world.add(backlight.group, studioField.group, source.group);
+  const streams = currents(colors);
+  world.add(backlight.group, streams.group, studioField.group, source.group);
   const preparation = [
     [rails, .006, .040], [passages, .013, .052], [nerves, .111, .222],
     [loop, .253, .366], [core, .365, .522], [fibers, .426, .539], [living, .641, .790],
-    [recollect, .732, .850], [arrival, .747, .866],
+    [arrival, .747, .866],
   ] as const;
   const prepared = new Set<object>();
   let preparationHandle = 0;
@@ -174,6 +172,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
   let measuredWork = 0;
   let demand = true;
   let seconds = 0;
+  let detail: number = governor.mode.secondary;
   let renderedProgress = NaN;
   const pointerTarget = { x: 0, y: 0 };
   const pointer = { x: { value: 0, velocity: 0 }, y: { value: 0, velocity: 0 } };
@@ -260,12 +259,13 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     invalidate();
   }
 
-  function layout(ms: number, dt: number) {
-    seconds += dt;
+  function layout(ms: number, dt: number, ambientStep: number) {
+    seconds += ambientStep;
     const t = seconds * cosmicControls.motionIntensity;
+    detail += (governor.mode.secondary - detail) * -Math.expm1(-dt / .42);
     const p = Number.isNaN(renderedProgress) ? scroll.progress : followScroll(renderedProgress, scroll.progress, dt);
     renderedProgress = p;
-    spectrum.update(p, t, governor.mode.secondary);
+    spectrum.update(p, t, detail);
     if (!requestedDNA && p < .349 && (p >= .009 || seconds > .93)) requestDNA();
     // Swap delivery meshes while their close-up surfaces are outside the camera's current shot.
     if (pendingLogo && (p < .021 || p >= .087)) {
@@ -304,13 +304,14 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     const cameraSway = Math.sin(t * .137 + .19 * Math.sin(t * .29)) * (.34 - .19 * entrance);
     placeCamera(camera, p, px * (.66 - .14 * entrance) + cameraSway,
       py * (1 - .22 * entrance) + .045 * entrance * Math.sin(t * .22), narrow, !!biological, viewportHeight);
-    const mesh = assets.update(t,p,governor.mode.secondary,renderer.getPixelRatio());
+    streams.update(t, p, px, py, detail, dt);
+    const { live: mesh, ready } = assets.update(t,p,detail,renderer.getPixelRatio());
     const subject = mesh.bana ? 'bana' : mesh.time ? 'time' : mesh.mind ? 'mind' : biological && p>.041 && p<.349 ? 'body' : '';
     if (subject !== previousSubject) canvas.dataset.spatialSubject = previousSubject = subject;
     const bodyPresence = 1-.93*ease(.230,.344,p);
     source.group.visible = p < .087;
     const helix = rails.select(!biological && p >= .036 && p < .349 && bodyPresence > .035);
-    if (helix) helix.groove.visible = p > .071 && p < .276 && governor.mode.secondary > .60;
+    if (helix) helix.groove.visible = p > .071 && p < .276 && detail > .60;
     palette.lamella.opacity = .82*bodyPresence;
     palette.membrane.opacity = .72*bodyPresence;
     if (biological) {
@@ -321,12 +322,11 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
       biological.ligatureGrowth.value = biological.growth.value - 4.9 * (1 - ease(.079, .105, p));
       if (biological.group.visible) biological.updateVisibility(bodyPresence);
     }
-    const neuralScene = nerves.select(p > .222 && p < .551 && !mesh.mind);
+    const neuralScene = nerves.select(p > .222 && p < .510 && !ready.mind);
     const timeScene = loop.select(p > .366 && p < .656);
-    const bana = core.select(p > .522 && p < .797 && !mesh.bana);
+    const bana = core.select(p > .522 && p < .797 && !ready.bana);
     const filaments = fibers.select(p > .539 && p < .899)?.group;
     const closing = arrival.select(p > .867)?.closing;
-    const recall = recollect.select(p > .850 && p < .907);
 
     const entryLight = ease(.044,.097,p);
     const travel = ease(.005,.069,p);
@@ -334,12 +334,13 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     const middle = ease(.064,.097,p) * (1 - ease(.219,.281,p));
     const neural = cues?.neural ?? 1;
     const studioLight = cues?.studio ?? 1;
-    helixMotion.value.set(middle, 1.4 + 16.8 * passage + .65 * middle * Math.sin(t * .72), t);
+    helixMotion.value.set(middle, 1.4 + 16.8 * passage + middle * (1.11*Math.sin(t*.64)+.43*Math.cos(t*.31)), t);
     logoLight.value.set(p > .867 ? 1 - join : travel, t);
     finishMotion.value.set(entrance, t, cues?.metal ?? 1, px);
     studioField.group.position.z = -.52 * ease(.016, .063, p);
-    studioField.update(t, .53 * neural * (1 - ease(.030, .065, p)), px, py);
-    const studioSweep = entrance * (.082 * Math.sin(t * .19) + .074 * px) + middle * .03 * Math.sin(t * .53);
+    studioField.update(t, .22 * neural * (1 - ease(.030, .065, p)), px, py);
+    const studioSweep = (.081 * Math.sin(t * .17 + .4) + .039 * Math.sin(t * .071 + 2.6))
+      * (.44 + .56*entrance) + entrance * .068 * px + middle * .03 * Math.sin(t * .53);
     let shot=0;
     while(shot<studio.length-2 && p>studio[shot+1][0]) shot++;
     const a=studio[shot];
@@ -349,8 +350,8 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     key.intensity=cosmicControls.lightingIntensity * (a[1]+(b[1]-a[1])*blend + entrance * .16 * Math.sin(t * .23))*(1-.23*tint);
     rim.intensity=cosmicControls.lightingIntensity * (a[2]+(b[2]-a[2])*blend + entrance * .19 * Math.sin(t * .32 + 1.07))*(1+.27*tint);
     strip.intensity=cosmicControls.lightingIntensity * (a[3]+(b[3]-a[3])*blend)*(1+.33*tint);
-    key.color.setRGB(.966,.954,.937).lerp(colors.chromaLight.value, .26*tint);
-    rim.color.setRGB(.75,.83,.99).lerp(colors.chromaEdge.value, .18 + .67*tint);
+    key.color.setRGB(.966,.954,.937).lerp(colors.chromaLight.value, .26*tint + .10*entrance);
+    rim.color.setRGB(.75,.83,.99).lerp(colors.chromaEdge.value, .24 + .56*tint + .09*entrance*Math.sin(t*.141+1.13));
     strip.color.setRGB(.76,.86,.97).lerp(colors.chromaBody.value, .21 + .72*tint);
     fog.color.copy(colors.chromaFloor.value).lerp(colors.chromaShadow.value, .033);
     palette.synapse.color.copy(colors.chromaLight.value);
@@ -366,8 +367,6 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     const pose = openingPose(p);
     source.group.rotation.y = pose.restYaw + (.023 * px + .006 * Math.sin(t * .29)) * entrance;
     source.group.rotation.x = pose.restPitch + .018 * py * entrance;
-    source.group.position.y = .011 * entrance * Math.sin(t * .36 + .20 * Math.sin(t * .166));
-    source.group.scale.setScalar(1 + .0038 * entrance * Math.sin(t * .41));
     const twist = pose.aperture;
     for (const band of source.bands) band.morphTargetInfluences![0] = twist;
     if (helix) helix.rootMesh.morphTargetInfluences![0] = twist;
@@ -385,15 +384,15 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     }
     if (source.detail.visible) source.illuminate(travel, t);
 
-    passages.select(p > .029 && p < .601)?.update(t,p,governor.mode.secondary,biological?.growth.value);
-    neuralScene?.update(t,p,governor.mode.secondary,1-.85*ease(.472,.551,p));
-    timeScene?.update(t,p,governor.mode.secondary,!mesh.time);
-    bana?.update(t,p,px,py,governor.mode.secondary,1-.95*ease(.704,.797,p));
+    passages.select(p > .029 && p < .601)?.update(t,p,detail,biological?.growth.value);
+    neuralScene?.update(t,p,detail,1-.85*ease(.472,.551,p));
+    timeScene?.update(t,p,detail,!ready.time);
+    bana?.update(t,p,px,py,detail,1-.95*ease(.704,.797,p));
     living.select(p > .790 && p < .876)?.update(t, p, narrow);
     const fiberDepth = ease(.853, .895, p);
     const fiberSpread = 1 - .92 * fiberDepth;
     const clearLoop = ease(.797, .836, p) * (1 - ease(.850, .880, p));
-    recedingMetal.opacity = (.08 + .34 * ease(.687, .756, p)) * (1 - ease(.858, .891, p))
+    recedingMetal.opacity = (.08 + .28 * ease(.687, .756, p)) * (1 - ease(.832, .875, p))
       * (1 - .68 * clearLoop) * ease(.665,.735,p);
     if (filaments) {
       filaments.scale.set(fiberSpread, fiberSpread, 1);
@@ -407,13 +406,6 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
       closing.detail.position.z = -.19 * (1 - join);
       closing.illuminate(1 - join);
     }
-    if (recall) {
-      recall.group.position.set(1.63, .02, -91.2 + 1.7 * (1 - join));
-      for (let i = 0; i < recall.memory.length; i++) {
-        recall.memory[i].scale.setScalar(Math.max(.012, (1 - join) * (1.16 + i * .095)));
-        recall.memory[i].rotation.set(join * (2.8 - .4 * i), join * (1.7 + .33 * i), join * .8);
-      }
-    }
     backlight.update(seconds, p, px, py, studioLight, camera, spectrum.density);
     renderer.render(world, camera);
     prepareNextShot(p);
@@ -424,21 +416,20 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     frame = 0;
     if (disposed || lost || document.hidden) return;
     callbacks.syncScroll();
-    const idleMotion = scroll.index < 7;
     const moving = renderedProgress !== scroll.progress;
     const immediate = moving || demand || !revealed || openingStarted !== undefined;
     const elapsed = ms - last;
-    if (last && (moving || immediate) && governor.sample(ms, elapsed, measuredWork)) resize();
-    if (immediate || idleMotion && ms + .85 >= nextIdleFrame) {
+    if (last && (immediate || lastPaint === last) && governor.sample(ms, elapsed, measuredWork)) resize();
+    if (immediate || ms + .85 >= nextIdleFrame) {
       demand = false;
       try {
         const cpuStart = performance.now();
         const firstPaint = lastPaint === 0;
-        if (firstPaint) firstPaintTime = ms;
-        const dt = firstPaint ? 1 / 60 : Math.min(.073,Math.max(.001,(ms - lastPaint) / 1000));
-        layout(ms, dt);
+        if (firstPaint && !revealed) firstPaintTime = ms;
+        const ambientStep = firstPaint ? 1 / 60 : Math.max(.001,(ms - lastPaint) / 1000);
+        layout(ms, Math.min(.073,ambientStep), ambientStep);
         measuredWork = performance.now() - cpuStart;
-        const spacing = governor.mode.idleInterval;
+        const spacing = scroll.index === 7 ? 50 : governor.mode.idleInterval;
         nextIdleFrame = immediate || ms > nextIdleFrame + spacing ? ms + spacing : nextIdleFrame + spacing;
       }
       catch {
@@ -448,7 +439,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
       }
     } else measuredWork = 0;
     last = ms;
-    if ((demand || idleMotion || renderedProgress !== scroll.progress) && !frame) frame = requestAnimationFrame(draw);
+    if (!frame) frame = requestAnimationFrame(draw);
   }
 
   function invalidate() {
@@ -458,9 +449,10 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
   }
 
   function track(event: PointerEvent) {
-    if (event.pointerType === 'touch' || (scroll.index !== 0 && scroll.index !== 4)) return;
-    pointerTarget.x = (event.clientX / innerWidth - .5) * 2;
-    pointerTarget.y = (event.clientY / innerHeight - .5) * 2;
+    if (!event.isPrimary || (scroll.index !== 0 && scroll.index !== 4)) return;
+    const response = event.pointerType === 'touch' ? .36 : 1;
+    pointerTarget.x = (event.clientX / innerWidth - .5) * 2 * response;
+    pointerTarget.y = (event.clientY / innerHeight - .5) * 2 * response;
     invalidate();
   }
 
@@ -469,12 +461,16 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     invalidate();
   }
 
+  function releaseTouch(event: PointerEvent) {
+    if (event.pointerType === 'touch' && event.isPrimary) resetPointer();
+  }
+
   function visibility() {
     if (document.hidden) {
       cancelAnimationFrame(frame);
       frame = 0;
     } else {
-      last = 0;
+      last = lastPaint = 0;
       nextIdleFrame = 0;
       governor.reset();
       invalidate();
@@ -491,6 +487,9 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
 
   window.addEventListener('resize', resize);
   window.addEventListener('pointermove', track, { passive: true });
+  window.addEventListener('pointerdown', track, { passive: true });
+  window.addEventListener('pointerup', releaseTouch, { passive: true });
+  window.addEventListener('pointercancel', releaseTouch, { passive: true });
   document.documentElement.addEventListener('pointerleave', resetPointer);
   document.addEventListener('visibilitychange', visibility);
   canvas.addEventListener('webglcontextlost', contextLost);
@@ -504,6 +503,9 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
       if (preparationHandle) window.cancelIdleCallback(preparationHandle);
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', track);
+      window.removeEventListener('pointerdown', track);
+      window.removeEventListener('pointerup', releaseTouch);
+      window.removeEventListener('pointercancel', releaseTouch);
       document.documentElement.removeEventListener('pointerleave', resetPointer);
       document.removeEventListener('visibilitychange', visibility);
       canvas.removeEventListener('webglcontextlost', contextLost);
@@ -517,6 +519,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
       studioField.dispose();
       core.dispose();
       backlight.dispose();
+      streams.dispose();
       assets.dispose();
       world.traverse((object) => {
         if (object instanceof InstancedMesh) object.dispose();

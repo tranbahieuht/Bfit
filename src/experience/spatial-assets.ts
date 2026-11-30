@@ -1,39 +1,65 @@
 import {
-  BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial,
-  Points, ShaderMaterial, Vector4, type PerspectiveCamera, type Scene, type WebGLRenderer,
+  BufferGeometry, DataTexture, DoubleSide, Float32BufferAttribute, FloatType, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial,
+  Points, RGBAFormat, ShaderMaterial, Vector2, Vector4, type PerspectiveCamera, type Scene, type WebGLRenderer,
 } from 'three';
 import { basePath } from '../components/content';
 import { ease } from './camera';
-import { bendMaterial } from './kinetic-material';
+import { bendMaterial, tissueFlow, tissueRates, type MotionUniform } from './kinetic-material';
 import { spectralCoat, translucent } from './materials';
 import { readModel, stageGeometry } from './opening-assets';
 import { spectralUniforms, type Spectrum } from './spectrum';
 
 const cues = [
-  { name: 'mind', prepare: .065, start: .216, end: .546, family: 'neural', focal: 30.1, speed: .44 },
-  { name: 'time', prepare: .214, start: .364, end: .656, family: 'time', focal: 45.7, speed: .64 },
-  { name: 'bana', prepare: .361, start: .528, end: .804, family: 'core', focal: 58.6, speed: 1.8 },
+  { name: 'mind', prepare: .065, start: .216, end: .510, family: 'neural', focal: 30.1, amplitude: .092, pace: .118 },
+  { name: 'time', prepare: .214, start: .364, end: .656, family: 'time', focal: 45.7, amplitude: .064, pace: .082 },
+  { name: 'bana', prepare: .361, start: .528, end: .804, family: 'core', focal: 58.6, amplitude: .092, pace: .103 },
 ] as const;
 type Cue = typeof cues[number];
 type Name = Cue['name'];
 type Tracks = [number, number, number][][];
 
-function photons(tracks: Tracks, spectrum: Spectrum) {
-  const positions = new Float32BufferAttribute(new Float32Array(tracks.length*3),3);
-  const exposure = new Float32BufferAttribute(new Float32Array(tracks.length),1);
-  const geometry = new BufferGeometry().setAttribute('position',positions).setAttribute('exposure',exposure);
+function photons(tracks: Tracks, spectrum: Spectrum, cue: Cue, surfaceMotion: MotionUniform, growth: {value:number}) {
+  const width = Math.max(1, ...tracks.map((path) => path.length));
+  const height = Math.max(1, tracks.length);
+  const samples = new Float32Array(width * height * 4);
+  const paths = new Float32Array(tracks.length * 2);
+  for (const [i,path] of tracks.entries()) {
+    paths.set([i,path.length-1],i*2);
+    path.forEach((point,j)=>samples.set(point,(i*width+j)*4));
+  }
+  const table = new DataTexture(samples,width,height,RGBAFormat,FloatType);
+  table.needsUpdate = true;
+  const geometry = new BufferGeometry()
+    .setAttribute('position',new Float32BufferAttribute(new Float32Array(tracks.length*3),3))
+    .setAttribute('path',new Float32BufferAttribute(paths,2));
+  const rates = tissueRates[cue.family].map((value)=>value.toFixed(2)).join(',');
   const material = new ShaderMaterial({
     transparent: true, depthWrite: false,
-    uniforms: {...spectrum, ratio: {value:1}},
+    uniforms: {...spectrum, ratio: {value:1}, presence: {value:0}, surfaceMotion, growth,
+      paths: {value:table}, size: {value:new Vector2(width,height)}},
     vertexShader: /* glsl */`
-      uniform float ratio;
-      attribute float exposure;
+      uniform float ratio,presence,growth;
+      uniform vec4 surfaceMotion;
+      uniform sampler2D paths;
+      uniform vec2 size;
+      attribute vec2 path;
       varying float signal;
+      ${tissueFlow}
       void main() {
-        vec4 eye=modelViewMatrix*vec4(position,1.0);
+        float time=surfaceMotion.x;
+        float row=(path.x+.5)/size.y;
+        float pulse=fract(time*(${cue.pace.toFixed(3)}+.004*mod(path.x,5.0))+.236*path.x);
+        float step=pulse*path.y;
+        vec3 a=texture2D(paths,vec2((floor(step)+.5)/size.x,row)).xyz;
+        vec3 b=texture2D(paths,vec2((ceil(step)+.5)/size.x,row)).xyz;
+        vec3 point=mix(a,b,fract(step));
+        ${cue.name==='bana'?'point.x=1.12+(point.x-1.12)*growth; point.z=-58.6+(point.z+58.6)*growth;':''}
+        point.xy+=tissueBend(point.z,time,vec2(${rates}),surfaceMotion.w);
+        vec4 eye=modelViewMatrix*vec4(point,1.0);
         float depth=-eye.z;
-        signal=exposure*smoothstep(.18,1.1,depth)*(1.0-smoothstep(13.,23.,depth));
-        gl_PointSize=ratio*clamp(32./max(1.,depth),1.4,6.3);
+        float pulseLight=sin(3.14159*pulse);
+        signal=presence*pulseLight*pulseLight*smoothstep(.18,1.1,depth)*(1.0-smoothstep(13.,23.,depth));
+        gl_PointSize=ratio*clamp(39./max(1.,depth),1.4,6.3);
         gl_Position=projectionMatrix*eye;
       }`,
     fragmentShader: /* glsl */`
@@ -52,31 +78,12 @@ function photons(tracks: Tracks, spectrum: Spectrum) {
   points.renderOrder = 8;
   return {
     points,
-    update(time: number, rate: number, amplitude: number, growth: number, cue: Cue, detail: number, ratio: number) {
-      const count = Math.ceil(tracks.length*detail);
-      material.uniforms.ratio.value=ratio;
-      geometry.setDrawRange(0,count);
-      for(let i=0;i<count;i++) {
-        const path=tracks[i];
-        const pulse=(time*(rate+.005*(i%5))+.236*i)%1;
-        const index=pulse*(path.length-1);
-        const a=path[Math.floor(index)], b=path[Math.ceil(index)];
-        const blend=index%1;
-        let x=a[0]+(b[0]-a[0])*blend, y=a[1]+(b[1]-a[1])*blend;
-        let z=a[2]+(b[2]-a[2])*blend;
-        if(cue.name==='bana') {
-          x=1.12+(x-1.12)*growth;
-          z=-58.6+(z+58.6)*growth;
-        }
-        const phase=z*cue.speed-time*.57;
-        x+=amplitude*.68*Math.sin(phase);
-        y+=amplitude*.49*Math.cos(phase*1.37+.8);
-        positions.setXYZ(i,x,y,z);
-        exposure.setX(i,Math.sin(pulse*Math.PI)**2);
-      }
-      positions.needsUpdate=exposure.needsUpdate=true;
+    update(detail: number, ratio: number, presence: number) {
+      material.uniforms.ratio.value = ratio;
+      material.uniforms.presence.value = presence;
+      geometry.setDrawRange(0,Math.ceil(tracks.length*detail));
     },
-    dispose() {geometry.dispose(); material.dispose();},
+    dispose() {geometry.dispose(); material.dispose(); table.dispose();},
   };
 }
 
@@ -89,11 +96,11 @@ async function loadSubject(cue: Cue, spectrum: Spectrum) {
     }).catch(()=>[] as Tracks),
   ]);
   const group = new Group();
-  group.name = `Rebirth / ${cue.name}`;
+  group.name = `Living Canvas / ${cue.name}`;
   const originals = new Set(meshes.flatMap((mesh)=>mesh.material));
   const motion = {value:new Vector4()};
   const growth = {value:1};
-  const glow = photons(tracks,spectrum);
+  const glow = photons(tracks,spectrum,cue,motion,growth);
   const surfaces: { mesh: Mesh; material: MeshPhysicalMaterial; opacity: number; detail: boolean }[]=[];
   for(const source of meshes) {
     if (!(source.material instanceof MeshStandardMaterial)
@@ -132,7 +139,7 @@ async function loadSubject(cue: Cue, spectrum: Spectrum) {
         if(!detail&&!inner) shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
           float viewAngle=clamp(abs(dot(normal,normalize(vViewPosition))),0.0,1.0);
           float rim=(1.0-viewAngle)*(1.0-viewAngle);
-          diffuseColor.a*=.59+.41*rim;
+          diffuseColor.a*=${cue.name==='time'?'.74+.26*rim':'.59+.41*rim'};
           #include <opaque_fragment>`);
       };
     }
@@ -147,14 +154,14 @@ async function loadSubject(cue: Cue, spectrum: Spectrum) {
     group,
     update(time: number, progress: number, detail: number, ratio: number) {
       const reveal=ease(cue.start,cue.start+.042,progress)*(1-ease(cue.end-.075,cue.end,progress));
-      const amplitude=cue.name==='bana' ? .062 : cue.name==='time' ? .020 : .047;
       growth.value=.45+.55*ease(.531,.633,progress);
-      motion.value.set(time,cue.focal+1.25*Math.sin(time*.48),.94,amplitude);
+      const wave = 1.36*Math.sin(time*.47) + .41*Math.sin(time*.193+1.9);
+      motion.value.set(time,cue.focal+wave,1.16,cue.amplitude);
       for(const node of surfaces) {
         node.material.opacity=node.opacity*reveal*(node.detail ? .48+.52*detail : 1);
         node.mesh.visible=node.material.opacity>.005;
       }
-      glow.update(time,.121,amplitude,growth.value,cue,detail,ratio);
+      glow.update(detail,ratio,reveal);
     },
     dispose() {
       group.removeFromParent();
@@ -170,6 +177,8 @@ export function spatialAssets(renderer: WebGLRenderer, camera: PerspectiveCamera
   const subjects: Partial<Record<Name,Subject>> = {};
   const started=new Set<Name>();
   const live={mind:false,time:false,bana:false};
+  const ready={mind:false,time:false,bana:false};
+  const state={live,ready};
   let disposed=false;
   return {
     update(time: number, progress: number, detail: number, ratio: number) {
@@ -187,6 +196,7 @@ export function spatialAssets(renderer: WebGLRenderer, camera: PerspectiveCamera
               performance.measure(`bfit:${cue.name}:compile`,{start:linked,end:performance.now()});
               subject.group.visible=false;
               subjects[cue.name]=subject;
+              ready[cue.name]=true;
               scene.add(subject.group);
               invalidate();
             } catch {subject.dispose();}
@@ -200,7 +210,7 @@ export function spatialAssets(renderer: WebGLRenderer, camera: PerspectiveCamera
           if(visible)subject.update(time,progress,detail,ratio);
         }
       }
-      return live;
+      return state;
     },
     dispose(){disposed=true; for(const subject of Object.values(subjects))subject.dispose();},
   };

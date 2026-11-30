@@ -11,11 +11,11 @@ export function lightStudio() {
   const pixels = new Uint16Array(width * height * 4);
   // Broad cards establish the gradient across the face. Narrow cards catch the bevel.
   const softboxes = [
-    [.677, .651, .112, .057, 2.37, .95, 1.0, 1.09],
-    [.808, .486, .046, .021, 1.63, .80, .94, 1.21],
+    [.677, .651, .112, .057, 2.11, .90, .94, 1.18],
+    [.808, .486, .046, .021, 1.50, .64, .94, 1.28],
     [.922, .623, .114, .091, .66, 1.03, .93, 1.10],
     [.429, .580, .082, .035, 1.76, 1.02, 1.0, .95],
-    [.193, .401, .118, .093, .99, .89, .99, 1.10],
+    [.193, .401, .118, .093, 1.14, 1.13, .88, 1.17],
     [.720, .348, .144, .043, .42, .97, 1.01, 1.05],
   ];
   for (let y = 0; y < height; y++) {
@@ -79,7 +79,8 @@ export const helixDeformation = /* glsl */`
   uniform vec3 helixMotion;
   mat2 torsion(float depth) {
     float anchored = smoothstep(3.3,6.0,depth) * (1.0-smoothstep(16.8,20.4,depth));
-    float angle = .059 * anchored * helixMotion.x * sin(depth*.43 - helixMotion.z*.44 + .7);
+    float phase=depth*.43-helixMotion.z*.51;
+    float angle = anchored * helixMotion.x * (.077*sin(phase+.7)+.027*sin(depth*.87+helixMotion.z*.219));
     float s = sin(angle), c = cos(angle);
     return mat2(c,-s,s,c);
   }
@@ -90,7 +91,7 @@ export const helixDeformation = /* glsl */`
     float wake = exp(-d * d);
     float phase = depth * .66 - helixMotion.z * .86;
     return anchored * helixMotion.x * (.47 + .53 * wake)
-      * vec2(.031 * sin(phase), .024 * cos(phase * .92 + .46));
+      * vec2(.048 * sin(phase), .034 * cos(phase * .92 + .46));
   }
   vec2 helixDeflect(vec3 point) {
     vec2 axis = vec2(.70, .04);

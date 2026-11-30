@@ -66,7 +66,8 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
   const materials = uniforms.map((projection) => {
     const material = new MeshPhysicalMaterial({
       color: 0xb8b6b1, metalness: .96, roughness: .34, envMapIntensity: 1.22, side: DoubleSide,
-      anisotropy: .56, clearcoat: .049, clearcoatRoughness: .37,
+      anisotropy: .58, clearcoat: .07, clearcoatRoughness: .34,
+      iridescence: .13, iridescenceIOR: 1.32, iridescenceThicknessRange: [235, 355],
     });
     material.customProgramCacheKey = () => 'bfit-opening-projection';
     material.onBeforeCompile = (shader) => {
@@ -122,7 +123,9 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
           float mill = .65 * brushNoise(lane * 49.0) + .35 * brushNoise(lane * 94.0 + .52);
           float satinGrain = .62 * brushNoise(lane * 204.0) + .38 * brushNoise(lane * 530.0 + .39);
           float finish = .57 + .43 * sin(along * 29.0 + across * 5.0);
-          roughnessFactor = clamp(roughnessFactor * ${cosmicControls.roughness.toFixed(4)} + .064 * (mill + satinGrain) - .047 * finish, .2, .65);`)
+          float polish = smoothstep(.50, 1.0, sin(along*7.8 - finishMotion.y*.21 + .62*sin(finishMotion.y*.091)));
+          roughnessFactor = clamp(roughnessFactor * ${cosmicControls.roughness.toFixed(4)}
+            + .064 * (mill + satinGrain) - .047 * finish - polish * .028, .2, .65);`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           float groove = (.61 * mill + .39 * satinGrain) * (.70 + .30 * finish);
           normal = normalize(normal + tbn[1] * groove * .047);
@@ -141,7 +144,7 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
           float edge = 1.0 - abs(dot(normalize(vViewPosition), normal));
           // The paired plates contribute light only where they reproject onto the actual foil.
           gl_FragColor.rgb = mix(gl_FragColor.rgb, projectedRadiance*(.96+.22*groove),
-            coverage * projectionWeight.y * .66);
+            coverage * projectionWeight.y * (.49 - .23 * finishMotion.x));
           float unveiling = smoothstep(-.12, .20, 1.38 * finishMotion.z - .23 - along * .60 - across * .15);
           float gathering = smoothstep(-.48, .04, 1.38 * finishMotion.z - .28 - along * .72);
           gl_FragColor.rgb *= .099 + .872 * unveiling + .029 * edge * gathering;

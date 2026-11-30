@@ -91,11 +91,11 @@ export function heroFraming(aspect: number) {
 }
 
 export function openingFrame(aspect: number, height: number) {
-  // The still and the title in opening.css share this frame.
-  return {
-    center: Math.min(.401, Math.max(.37, .30 + .12 * aspect)),
-    width: Math.min(.96 * aspect, Math.min(.972, Math.max(.74, 1.4 - 255 / height))),
-  };
+  // The silhouette and the static composition in opening.css use the same frame.
+  if (aspect >= 1.25 && aspect * height >= 900) {
+    return { x: .665, y: .484, width: Math.min(.845, Math.max(.61, 1.22-214/height)) };
+  }
+  return { x: .514, y: .405, width: Math.min(.94*aspect, Math.min(.86, Math.max(.64, 1.4-255/height))) };
 }
 
 export function placeCamera(
@@ -126,11 +126,12 @@ export function placeCamera(
   const timeReveal = ease(.425,.466,progress) * (1 - ease(.494,.538,progress));
   const mindReveal = ease(.297,.337,progress) * (1 - ease(.363,.399,progress));
   const framing = Math.max(atOrigin, atReturn);
-  camera.position.x += driftX * framing * .095;
-  camera.position.y += driftY * framing * .062;
-  camera.position.z += (narrow ? .92 : 2.05) * timeReveal + (narrow ? .92 : .72)*mindReveal;
+  camera.position.x += driftX * (framing*.095+corePortrait*.063);
+  camera.position.y += driftY * (framing*.062+corePortrait*.042);
+  camera.position.z += (narrow ? .92 : 3.35) * timeReveal + (narrow ? .92 : .72)*mindReveal;
+  if (!narrow) camera.position.x -= .72*timeReveal;
   camera.position.y += .23*timeReveal + .09*mindReveal;
-  target.x += (narrow ? -.10 : .03)*timeReveal + (narrow ? -.86 : .32)*mindReveal;
+  target.x += (narrow ? -.10 : -.69)*timeReveal + (narrow ? -.86 : .32)*mindReveal;
   target.y += .17*timeReveal;
 
   const breathingRoom = sculpture ? ease(.071, .101, progress) * (1 - ease(.238, .278, progress)) : 0;
@@ -161,14 +162,14 @@ export function placeCamera(
     const clearingNerves = ease(.363, .394, progress) * (1 - ease(.441, .464, progress));
     const clearingLoop = ease(.534, .550, progress) * (1 - ease(.576, .607, progress));
     const interiorShift = .42 * ease(.111,.170,progress) * (1 - Math.max(clearingNerves, clearingLoop));
-    const portraitY = portraitFrame.lift * atOrigin - 1.36 * atReturn - (1 - framing) * interiorShift;
+    const portraitY = portraitFrame.lift * atOrigin - 1.63 * atReturn - (1 - framing) * interiorShift;
     const followCoil = ease(.116, .148, progress) * (1 - ease(.282, .313, progress));
     camera.position.x += portraitX;
     camera.position.y += portraitY + interiorShift * followCoil;
     camera.position.z += atOrigin * portraitFrame.extra + atReturn * 4.63 + 5.95 * timePortrait + 1.34 * corePortrait;
     target.x += portraitX + .52 * timePortrait;
     target.x -= .12 * corePortrait;
-    target.y += portraitY - .90 * liftCore - .67 * timePortrait - .15*mindReveal;
+    target.y += portraitY - .90 * liftCore - .89 * timePortrait - .15*mindReveal;
     if (!sculpture) target.x -= .35 * ease(.081,.101,progress) * (1 - ease(.123,.154,progress));
   }
   camera.position.z += (narrow ? 4.1 : .37) * loopPortrait;
@@ -184,7 +185,10 @@ export function placeCamera(
     const weight = 1 - ease(.012, .043, progress);
     const halfHeight = 3.60 / (2 * frame.width);
     const restingFov = 2 * Math.atan(halfHeight / rest.distance) * 180 / Math.PI;
-    const heightOffset = -.02 - (1 - 2 * frame.center) * halfHeight - rest.centerY;
+    const heightOffset = -.02 - (1 - 2 * frame.y) * halfHeight - rest.centerY;
+    const widthOffset = -(2 * frame.x - 1) * halfHeight * camera.aspect;
+    camera.position.x += widthOffset * weight;
+    target.x += widthOffset * weight;
     camera.position.y += heightOffset * weight;
     target.y += heightOffset * weight;
     fov += (restingFov - keys[0][3]) * weight;

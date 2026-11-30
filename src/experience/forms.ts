@@ -77,7 +77,7 @@ export function timeArchitecture(palette: Palette, quality: Quality, spectrum: S
       edge.opacity = .82;
       edge.emissive.copy(spectrum.chromaEdge.value);
       finish.visible=renderPrimary && p>.432 && p<.575 && detail > .6;
-      exitMetal.opacity=(1-ease(.558,.617,p))*.64;
+      exitMetal.opacity=(.21+.43*ease(.483,.548,p))*(1-ease(.558,.617,p));
       exits.visible=exitMetal.opacity>.002;
     },
     dispose(){band.dispose();edge.dispose();exitMetal.dispose();},

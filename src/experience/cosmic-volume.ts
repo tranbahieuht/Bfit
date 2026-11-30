@@ -2,8 +2,8 @@ import {
   Mesh, PlaneGeometry, ShaderMaterial, SRGBColorSpace, Texture, TextureLoader, Vector2, Vector3,
   type PerspectiveCamera,
 } from 'three';
-import portraitSky from '../../public/cgi/universe/nebula-portrait.webp';
-import wideSky from '../../public/cgi/universe/nebula.webp';
+import portraitSky from '../../public/cgi/canvas/nebula-portrait.webp';
+import wideSky from '../../public/cgi/canvas/nebula.webp';
 import { ease } from './camera';
 import { cosmicControls, type CosmicQuality } from './cosmic-controls';
 import { spectralUniforms, type Spectrum } from './spectrum';
@@ -24,6 +24,8 @@ export function cosmicVolume(spectrum: Spectrum, invalidate: () => void) {
   let active: Texture | undefined;
   let disposed = false;
   let firstVisible = -1;
+  let previous = -1;
+  let targetTurbulence = 1;
   const loader = new TextureLoader();
   const direction = new Vector3();
   const geometry = new PlaneGeometry(2,2);
@@ -33,7 +35,7 @@ export function cosmicVolume(spectrum: Spectrum, invalidate: () => void) {
       ...spectrum, sky: { value: null as Texture | null }, aperture: { value: new Vector2(1,1) },
       travel: { value: new Vector2() }, gaze: { value: new Vector2() },
       intensity: { value: cosmicControls.backgroundBrightness }, time: { value: 0 }, turn: { value: 0 },
-      grade: { value: 0 }, platinum: { value: 0 }, opacity: { value: 0 },
+      grade: { value: 0 }, platinum: { value: 0 }, opacity: { value: 0 }, turbulence: { value: .65 },
     },
     vertexShader: /* glsl */`
       varying vec2 frame;
@@ -45,7 +47,7 @@ export function cosmicVolume(spectrum: Spectrum, invalidate: () => void) {
       varying vec2 frame;
       uniform sampler2D sky;
       uniform vec2 aperture, travel, gaze;
-      uniform float intensity, time, turn, grade, platinum, opacity;
+      uniform float intensity, time, turn, grade, platinum, opacity, turbulence;
       ${spectralUniforms}
       mat2 rotate(float angle) {
         float s = sin(angle), c = cos(angle);
@@ -54,8 +56,12 @@ export function cosmicVolume(spectrum: Spectrum, invalidate: () => void) {
       void main() {
         vec2 field = frame - .5;
         vec2 view = rotate(turn) * (field * aperture);
-        vec2 buoyancy = vec2(.003*sin(time*.087), .004*cos(time*.071));
-        vec3 farLight = texture2D(sky,.5+view*.82+travel+gaze*.006+buoyancy).rgb;
+        vec2 atmosphere = .5+view*.82+travel;
+        float flow = atmosphere.x*7.4-atmosphere.y*4.3;
+        float large = sin(flow + .57*sin(atmosphere.y*6.8-time*.077) - time*.101);
+        float fold = sin(atmosphere.y*14.0+atmosphere.x*5.2+time*.145+large*.83);
+        vec2 advection = vec2(.009*large+.005*fold,.016*large-.005*fold) * turbulence;
+        vec3 farLight = texture2D(sky,atmosphere+gaze*.008+advection).rgb;
         float value = dot(farLight, vec3(.2126,.7152,.0722));
         vec3 scattered = mix(chromaBody,chromaEdge,smoothstep(.018,.14,value+field.x*.05));
         vec3 pearl = value * mix(vec3(.53,.70,1.05), scattered * 3.10, .73);
@@ -63,7 +69,8 @@ export function cosmicVolume(spectrum: Spectrum, invalidate: () => void) {
         farLight = mix(farLight, value*vec3(.70,.80,.99), platinum);
         float vignette = 1.0 - .43*smoothstep(.24,.72,length(field*vec2(.82,.99)));
         float bedding = .69 + .31*smoothstep(-.49,-.12,field.y);
-        gl_FragColor = vec4(farLight*intensity*vignette*bedding,opacity);
+        float movingLight = 1.0 + .16*large*smoothstep(.026,.23,value)*turbulence;
+        gl_FragColor = vec4(farLight*intensity*vignette*bedding*movingLight,opacity);
         #include <colorspace_fragment>
       }`,
   });
@@ -88,6 +95,8 @@ export function cosmicVolume(spectrum: Spectrum, invalidate: () => void) {
     resize(width: number, height: number, ratio: number, mode: CosmicQuality) {
       selected = width/height < .78 ? 'portrait' : 'wide';
       request(selected);
+      targetTurbulence = .36 + .64 * mode.secondary;
+      if (previous < 0) material.uniforms.turbulence.value = targetTurbulence;
       return `spatial-${mode.name} ${Math.round(width*ratio)}x${Math.round(height*ratio)}`;
     },
     update(t: number, progress: number, x: number, y: number, camera: PerspectiveCamera, density: number) {
@@ -111,6 +120,9 @@ export function cosmicVolume(spectrum: Spectrum, invalidate: () => void) {
       material.uniforms.travel.value.set(channel(1)*.61-.116*direction.x, channel(2)*.62-.109*direction.y);
       material.uniforms.gaze.value.set(x,-y);
       material.uniforms.time.value = t * cosmicControls.motionIntensity;
+      const blend = -Math.expm1(-Math.min(.065,Math.max(0,t-previous))/.46);
+      previous = t;
+      material.uniforms.turbulence.value += (targetTurbulence-material.uniforms.turbulence.value)*blend;
       material.uniforms.turn.value = channel(3);
       material.uniforms.grade.value = Math.min(.82, channel(4) * density * cosmicControls.nebulaIntensity);
       material.uniforms.platinum.value = .64 * ease(.859,.929,progress);
