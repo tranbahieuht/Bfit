@@ -3,9 +3,9 @@ import '@fontsource-variable/manrope';
 import '@fontsource/be-vietnam-pro/400.css';
 import '@fontsource/be-vietnam-pro/500.css';
 import '@fontsource/ibm-plex-mono/400.css';
-import { openingBootstrap } from '../experience/entry-motion';
 import './globals.css';
 import './opening.css';
+import './genesis.css';
 
 const base = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
 const url = process.env.NEXT_PUBLIC_SITE_URL;
@@ -25,7 +25,6 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return <html lang="vi" suppressHydrationWarning>
-    <head><script dangerouslySetInnerHTML={{ __html: openingBootstrap }} /></head>
     <body>{children}</body>
   </html>;
 }

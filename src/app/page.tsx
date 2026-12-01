@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { basePath, benefits, conversation, principles, steps } from '../components/content';
 import { Journey } from '../components/Journey';
+import { genesisBootstrap } from '../experience/genesis';
 import { Membership, FooterControls } from '../components/Membership';
 
 const image = (file: string) => `${basePath}/${file}`;
@@ -8,9 +9,10 @@ const image = (file: string) => `${basePath}/${file}`;
 export default function Home() {
   return (
     <>
-      <a className="skip" href="#main">Chuyển đến nội dung</a>
+      <script dangerouslySetInnerHTML={{ __html: genesisBootstrap }} />
+      <a className="skip" data-genesis-block href="#main">Chuyển đến nội dung</a>
       <Journey />
-      <main id="main" tabIndex={-1}>
+      <main id="main" data-genesis-block tabIndex={-1}>
         <section id="origin" className="chapter origin" aria-labelledby="origin-title">
           <div className="chapter-panel hero-panel">
             <div className="hero-plate" aria-hidden="true">
@@ -19,7 +21,7 @@ export default function Home() {
             <div className="hero-copy">
               <div className="hero-signature">
                 <h1 id="origin-title" className="hero-title" lang="en">BFIT</h1>
-                <p className="hero-tagline" lang="en">The Evolution of Living</p>
+                <p className="hero-tagline" lang="en">The Evolution of Living.</p>
               </div>
               <a href="#body" className="scroll-prompt"><span className="scroll-prompt-face">Khám phá BFit</span></a>
             </div>

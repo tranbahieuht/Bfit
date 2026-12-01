@@ -13,6 +13,7 @@ export function atmosphere(spectrum: Spectrum, invalidate: () => void) {
 
   return {
     group,
+    sky: volume,
     resize(width: number, height: number, ratio: number, mode: CosmicQuality) {
       field.resize(ratio, mode);
       banks.resize(mode);

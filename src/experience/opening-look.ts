@@ -1,13 +1,9 @@
 import {
   BufferGeometry, DataTexture, DoubleSide, Float32BufferAttribute, Matrix4, MeshPhysicalMaterial,
-  SRGBColorSpace, Texture, TextureLoader, Vector2, Vector3, Vector4,
+  SRGBColorSpace, Texture, Vector2, Vector3, Vector4,
 } from 'three';
-import { basePath } from '../components/content';
 import plates from './opening-plates.json';
 import { cosmicControls } from './cosmic-controls';
-
-const platePath = `${basePath}/cgi/opening`;
-const cacheSize = 5;
 
 export function prepareFoil(geometry: BufferGeometry) {
   const position = geometry.getAttribute('position');
@@ -40,21 +36,13 @@ export function prepareFoil(geometry: BufferGeometry) {
   if (uv) geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2));
 }
 
-export function openingLook(invalidate: () => void, finishMotion: { value: Vector4 }) {
+export function openingLook(finishMotion: { value: Vector4 }) {
   // Each plate shades the original 3D surface from its own calibrated camera.
   // During scroll the geometry supplies the silhouette, occlusion, and motion.
   const transparent = new DataTexture(new Uint8Array(4), 1, 1);
   transparent.needsUpdate = true;
   const cache = new Map<number, Texture>();
-  const decoding = new Set<number>();
-  const missing = new Set<number>();
-  const loader = new TextureLoader();
-  let wanted: number[] = [];
-  let ended = false;
-  let previousWindow = -2;
   let previousProgress = NaN;
-  let revision = 0;
-  let shownRevision = -1;
   let projected = false;
 
   const uniforms = [0, 1].map(() => ({
@@ -67,7 +55,7 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
     const material = new MeshPhysicalMaterial({
       color: 0xb8b6b1, metalness: .96, roughness: .34, envMapIntensity: 1.22, side: DoubleSide,
       anisotropy: .58, clearcoat: .07, clearcoatRoughness: .34,
-      iridescence: .13, iridescenceIOR: 1.32, iridescenceThicknessRange: [235, 355],
+      iridescence: .13, iridescenceIOR: 1.32, iridescenceThicknessMinimum: 235, iridescenceThicknessMaximum: 355,
     });
     material.customProgramCacheKey = () => 'bfit-opening-projection';
     material.onBeforeCompile = (shader) => {
@@ -145,68 +133,32 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
           // The paired plates contribute light only where they reproject onto the actual foil.
           gl_FragColor.rgb = mix(gl_FragColor.rgb, projectedRadiance*(.96+.22*groove),
             coverage * projectionWeight.y * (.49 - .23 * finishMotion.x));
-          float unveiling = smoothstep(-.12, .20, 1.38 * finishMotion.z - .23 - along * .60 - across * .15);
+          float front = 1.38 * finishMotion.z - .23 - along * .60 - across * .15;
+          float unveiling = smoothstep(-.12, .20, front);
           float gathering = smoothstep(-.48, .04, 1.38 * finishMotion.z - .28 - along * .72);
+          float filament = exp(-front * front * 142.0) * gathering * (1.0 - smoothstep(.86, 1.0, finishMotion.z));
+          vec3 spectralEdge = mix(vec3(.095,.22,.55), vec3(.31,.13,.56), across);
           gl_FragColor.rgb *= .099 + .872 * unveiling + .029 * edge * gathering;
+          gl_FragColor.rgb += spectralEdge * filament * (.17 + .28 * edge);
           }
           #include <colorspace_fragment>`);
     };
     return material;
   });
 
-  function fillQueue() {
-    for (const index of wanted) {
-      if (decoding.size >= 2) return;
-      if (cache.has(index) || decoding.has(index) || missing.has(index)) continue;
-      decoding.add(index);
-      loader.load(`${platePath}/${plates[index].file}.webp`, (texture) => {
-        decoding.delete(index);
-        if (ended || !wanted.includes(index)) texture.dispose();
-        else {
-          texture.colorSpace = SRGBColorSpace;
-          cache.set(index, texture);
-          revision++;
-          invalidate();
-        }
-        if (!ended) fillQueue();
-      }, undefined, () => {
-        decoding.delete(index);
-        missing.add(index);
-        if (!ended) fillQueue();
-      });
-    }
-  }
-
   function update(progress: number) {
-    if (previousProgress === progress && shownRevision === revision) return projected;
+    if (previousProgress === progress) return projected;
     previousProgress = progress;
-    shownRevision = revision;
-    const last = plates.length - 1;
-    const edge = plates[last].progress;
-    let low = 0;
-    while (low < last - 1 && progress >= plates[low + 1].progress) low++;
-    const high = low + 1;
-    const keepNearOpening = progress <= edge + .012;
-    const window = keepNearOpening ? low : -1;
-    if (window !== previousWindow) {
-      previousWindow = window;
-      const desired = keepNearOpening ? [low, high, low - 1, high + 1, 0] : cache.has(0) ? [0] : [];
-      wanted = [...new Set(desired.filter((index) => index >= 0 && index <= last))].slice(0, cacheSize);
-      for (const [index, texture] of cache) {
-        if (wanted.includes(index)) continue;
-        cache.delete(index);
-        texture.dispose();
-      }
-      fillQueue();
+    const edge = plates[plates.length - 1].progress;
+    let frameA = -1;
+    let frameB = -1;
+    for (const index of cache.keys()) {
+      const point = plates[index].progress;
+      if (point <= progress && (frameA < 0 || point > plates[frameA].progress)) frameA = index;
+      if (point >= progress && (frameB < 0 || point < plates[frameB].progress)) frameB = index;
     }
-    let frameA = cache.has(low) ? low : cache.has(high) ? high : -1;
-    if (frameA < 0 && progress < edge + .002) {
-      for (const index of cache.keys()) {
-        if (Math.abs(progress - plates[index].progress) < .008 && (frameA < 0
-          || Math.abs(progress - plates[index].progress) < Math.abs(progress - plates[frameA].progress))) frameA = index;
-      }
-    }
-    const frameB = cache.has(high) ? high : frameA;
+    if (frameA < 0) frameA = frameB;
+    if (frameB < 0) frameB = frameA;
     const a = plates[frameA], b = plates[frameB];
     const between = a && b && frameA !== frameB
       ? Math.min(1, Math.max(0, (progress - a.progress) / (b.progress - a.progress))) : 0;
@@ -235,9 +187,15 @@ export function openingLook(invalidate: () => void, finishMotion: { value: Vecto
 
   return {
     materials, update,
+    add(index: number, image: HTMLImageElement) {
+      const texture = new Texture(image);
+      texture.colorSpace = SRGBColorSpace;
+      texture.needsUpdate = true;
+      cache.set(index, texture);
+      previousProgress = NaN;
+    },
+    textures() { return [transparent, ...cache.values()]; },
     dispose() {
-      ended = true;
-      wanted = [];
       for (const texture of cache.values()) texture.dispose();
       cache.clear();
       materials.forEach((material) => material.dispose());

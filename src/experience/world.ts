@@ -6,11 +6,13 @@ import { ease, placeCamera } from './camera';
 import { atmosphere } from './atmosphere';
 import { connectivePassages, neuralEnvironment } from './anatomy';
 import { cosmicControls, qualityGovernor, type QualityLevel } from './cosmic-controls';
-import { advanceSpring, openingCues, openingDuration, type OpeningCues } from './entry-motion';
+import { advanceSpring, type OpeningCues } from './entry-motion';
 import { banaExit, banaSculpture, livingLoop, timeArchitecture } from './forms';
 import { livingField } from './living-field';
 import { lightStudio, materials } from './materials';
-import { loadOpeningDNA, loadOpeningLogo, type OpeningQuality } from './opening-assets';
+import { readModel, stageOpeningDNA, stageOpeningLogo } from './opening-assets';
+import { journeyAssets, journeyManifest, prepareFonts } from './journey-assets';
+import { checkPreparation, measure, type Readiness } from './readiness';
 import { openingLook, prepareFoil } from './opening-look';
 import { followScroll, openingPose } from './opening-motion';
 import { connectiveFibers, dna, logo, type Quality } from './sculptures';
@@ -18,7 +20,7 @@ import { createSpectrum } from './spectrum';
 import { spatialAssets } from './spatial-assets';
 import { currents } from './currents';
 import { displayClock, gpuClock } from './frame-clock';
-import { warmPrograms } from './prewarm';
+import { paintWarmup, waitForGpu, yieldPreparation } from './prewarm';
 
 // Scroll, key, edge, fill, environment angle, fog, exposure.
 const studio = [
@@ -43,7 +45,8 @@ type ScrollState = { progress: number; index: number; navigation?: boolean };
 type WorldCallbacks = {
   syncScroll(): void;
   present(progress: number): void;
-  ready(progress: number): boolean;
+  cues(): OpeningCues | null;
+  preview(): void;
   failure(): void;
   opening(cues: OpeningCues | null, dt: number): void;
 };
@@ -67,7 +70,7 @@ function initialQuality(): QualityLevel {
   return matchMedia('(pointer: coarse)').matches || memory < 6 || processors < 6 ? 1 : 2;
 }
 
-function deferredShot<T extends { group: Group; dispose?: () => void }>(world: Scene, factory: () => T) {
+function preparedShot<T extends { group: Group; dispose?: () => void }>(world: Scene, factory: () => T) {
   let shot: T | undefined;
   function prepare() {
     if (!shot) {
@@ -80,8 +83,7 @@ function deferredShot<T extends { group: Group; dispose?: () => void }>(world: S
   return {
     prepare,
     select(visible: boolean) {
-      if (visible) prepare();
-      if (shot) shot.group.visible = visible;
+        if (shot) shot.group.visible = visible;
       return visible ? shot : undefined;
     },
     dispose() { shot?.dispose?.(); },
@@ -93,7 +95,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
   const renderer = new WebGLRenderer({
     canvas, alpha: true, antialias: preferredQuality !== 0, powerPreference: 'default',
   });
-  const gl = renderer.getContext();
+  const gl = renderer.getContext() as WebGL2RenderingContext;
   const gpuInfo = gl.getExtension('WEBGL_debug_renderer_info');
   const software = Boolean(gpuInfo && /swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(gpuInfo.UNMASKED_RENDERER_WEBGL)));
   const highest = software ? 0 : preferredQuality;
@@ -131,45 +133,45 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
 
   const source = logo(palette, detailed ? qualities[1] : quality, true);
   const studioField = livingField(detailed, true, colors);
-  const radiance = openingLook(invalidate, finishMotion);
+  const radiance = openingLook(finishMotion);
   source.bands.forEach((band, index) => {
     prepareFoil(band.geometry);
     band.material = radiance.materials[index];
   });
-  const rails = deferredShot(world, () => dna(palette, quality));
-  const passages = deferredShot(world, () => connectivePassages(palette, quality, colors, helixMotion));
-  const nerves = deferredShot(world, () => neuralEnvironment(palette, quality, colors));
-  const loop = deferredShot(world, () => timeArchitecture(palette, quality, colors));
-  const core = deferredShot(world, () => banaSculpture(palette, quality, colors));
-  const living = deferredShot(world, () => livingLoop(palette, quality));
+  const rails = preparedShot(world, () => dna(palette, quality));
+  const passages = preparedShot(world, () => connectivePassages(palette, quality, colors, helixMotion));
+  const nerves = preparedShot(world, () => neuralEnvironment(palette, quality, colors));
+  const loop = preparedShot(world, () => timeArchitecture(palette, quality, colors));
+  const core = preparedShot(world, () => banaSculpture(palette, quality, colors));
+  const living = preparedShot(world, () => livingLoop(palette, quality));
   const recedingMetal = palette.graphite.clone();
   recedingMetal.transparent = true;
   recedingMetal.depthWrite = false;
-  const fibers = deferredShot(world, () => ({ group: connectiveFibers(recedingMetal, quality, banaExit) }));
-  const arrival = deferredShot(world, () => {
+  const fibers = preparedShot(world, () => ({ group: connectiveFibers(recedingMetal, quality, banaExit) }));
+  const arrival = preparedShot(world, () => {
     const closing = logo(palette, quality);
     closing.group.position.set(1.63, .02, -91.2);
     return { group: new Group().add(closing.group), closing };
   });
   const backlight = atmosphere(colors, invalidate);
-  const assets = spatialAssets(renderer,camera,world,colors,invalidate);
+  const assets = spatialAssets(world, colors);
   const streams = currents(colors);
   world.add(backlight.group, streams.group, studioField.group, source.group);
   const preparation = [
-    ['passages', passages, 0, .052], ['time-bridge', loop, .075, .366],
-    ['bana-exit', fibers, .157, .539], ['return-loop', living, .250, .790],
-    ['return-logo', arrival, .300, .866],
+    ['passages', passages], ['time-bridge', loop], ['bana-exit', fibers],
+    ['return-loop', living], ['return-logo', arrival],
   ] as const;
-  const prepared = new Set<object>();
-  let preparationHandle = 0;
-  let compiling = false;
 
   let frame = 0;
   let disposed = false;
   let lost = false;
-  let revealed = false;
-  let firstPaintTime = 0;
-  let openingStarted: number | undefined;
+  let playing = false;
+  let warming = true;
+  let shaderFailed = false;
+  renderer.debug.onShaderError = (context, program) => {
+    shaderFailed = true;
+    console.error(context.getProgramInfoLog(program));
+  };
   let previousNeural = 1;
   let lastPaint = 0;
   let demand = true;
@@ -185,67 +187,137 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
   let resolutionPending = 0;
   let lastInput = -Infinity;
   let lastTarget = NaN;
-  const delivery: OpeningQuality = detailed ? 'studio' : 'compact';
-  let pendingLogo: Awaited<ReturnType<typeof loadOpeningLogo>> | undefined;
-  let pendingDNA: Awaited<ReturnType<typeof loadOpeningDNA>> | undefined;
-  let biological: Awaited<ReturnType<typeof loadOpeningDNA>> | undefined;
+  const delivery = detailed ? 'studio' : 'compact';
+  let biological: Awaited<ReturnType<typeof stageOpeningDNA>> | undefined;
   let deliveryLogo = false;
-  let requestedDNA = false;
-  let previousCycles: boolean | undefined;
-  let previousLogo: boolean | undefined;
-  let previousDna: boolean | undefined;
-  let previousSubject = '';
   let poseProgress = -1;
   let pose = openingPose(0);
 
-  void loadOpeningLogo(delivery).then((geometry) => {
-    if (disposed) geometry.forEach((band) => band.dispose());
-    else {
-      geometry.forEach(prepareFoil);
-      pendingLogo = geometry;
-      invalidate();
-    }
-  }).catch(() => {});
-  function requestDNA() {
-    requestedDNA = true;
-    const start = performance.now();
-    void loadOpeningDNA(helixMotion, colors).then(async (model) => {
-      if (!disposed) {
-        try {
-          const linked = performance.now();
-          performance.measure('bfit:body:load-and-decode',{start,end:linked});
-          await warmPrograms(renderer,camera,world,model.group,()=>disposed || lost);
-          if (!disposed) {
-            performance.measure('bfit:body:compile',{start:linked,end:performance.now()});
-            pendingDNA = model;
-            invalidate();
-            return;
-          }
-        } catch { /* Keep the procedural rails when the delivered model cannot compile. */ }
-      }
-      model.dispose();
-    }).catch(() => {});
-  }
-
-  function prepareNextShot(progress: number) {
-    if (software || document.hidden || preparationHandle || compiling || !window.requestIdleCallback || !revealed) return;
-    const resting = progress < .006 && seconds > 1.05 && openingStarted === undefined;
-    const upcoming = preparation.find(([,shot, approach, entrance]) => !prepared.has(shot)
-      && (resting || progress >= approach && progress < entrance));
-    if (!upcoming) return;
-    preparationHandle = window.requestIdleCallback((deadline) => {
-      preparationHandle = 0;
-      const [name,shot, , stop] = upcoming;
-      if (disposed || lost || document.hidden || renderedProgress >= stop) return;
-      if (deadline.timeRemaining() < 3) return;
-      prepared.add(shot);
-      compiling = true;
-      const build = performance.now();
-      const group = shot.prepare().group;
-      performance.measure(`bfit:${name}:build`,{start:build,end:performance.now()});
-      void warmPrograms(renderer,camera,world,group,()=>disposed || lost)
-        .catch(() => {}).finally(() => { compiling = false; });
+  async function prepare(readiness: Readiness, signal: AbortSignal) {
+    const manifest = journeyManifest(delivery, highest < 2, innerWidth / innerHeight < .78);
+    const loader = journeyAssets(readiness, signal, highest < 2);
+    const assetCount = 4 + manifest.plates.length + 2 * manifest.subjects.length + 1;
+    readiness.plan({
+      network: assetCount, decode: assetCount, scene: preparation.length + 3,
+      shaders: 1, gpu: manifest.warmShots.length + 3, verify: 1,
     });
+    const fonts = measure('fonts', prepareFonts).finally(() => {
+      readiness.step('network');
+      readiness.step('decode');
+    });
+    const modules = measure('gltf-modules', () => loader.modules).catch(() => {
+      loader.failures.add('gltf-modules');
+    }).finally(() => {
+      readiness.step('network');
+      readiness.step('decode');
+    });
+    const logoTask = loader.model(manifest.logo, async (data) =>
+      stageOpeningLogo(await readModel(manifest.logo, data, loader.modules), signal)).then((geometry) => {
+      if (!geometry) return;
+      if (signal.aborted) return geometry.forEach((band) => band.dispose());
+      geometry.forEach(prepareFoil);
+      source.bands.forEach((band, i) => {
+        band.geometry.dispose();
+        band.geometry = geometry[i];
+        band.updateMorphTargets();
+      });
+      deliveryLogo = true;
+    });
+    const skyTask = loader.sky(manifest.sky).then((image) => {
+      if (image && !signal.aborted) backlight.sky.setPicture(manifest.sky, image);
+    });
+    const bodyTask = loader.model('body', async (data) =>
+      stageOpeningDNA(await readModel('body', data, loader.modules), helixMotion, colors, signal)).then((model) => {
+      if (!model) return;
+      if (signal.aborted) return model.dispose();
+      biological = model;
+      biological.group.visible = false;
+      world.add(biological.group);
+    });
+    const jobs = Promise.all([
+      logoTask, skyTask, bodyTask, fonts, modules,
+      ...manifest.subjects.map((name) => assets.prepare(name, loader, signal)),
+      ...manifest.plates.map((index) => loader.plate(index).then((image) => {
+        if (image && !signal.aborted) radiance.add(index, image);
+      })),
+    ]);
+    // If preparation is cancelled during scene construction, pending jobs still clean up.
+    void jobs.catch(() => {});
+    async function build(name: string, shot?: { prepare(): unknown }) {
+      await yieldPreparation();
+      checkPreparation(signal);
+      if (shot) await measure(name + ':build', shot.prepare);
+      readiness.step('scene');
+    }
+    for (const [name, shot] of preparation) await build(name, shot);
+    await jobs;
+    checkPreparation(signal);
+    const { ready } = assets.update(0, 0, detail, renderer.getPixelRatio());
+    await build('body-fallback', biological ? undefined : rails);
+    await build('mind-fallback', ready.mind ? undefined : nerves);
+    await build('bana-fallback', ready.bana ? undefined : core);
+    canvas.dataset.openingMesh = deliveryLogo ? delivery : 'fallback';
+    canvas.dataset.dnaMesh = biological ? 'universe' : 'fallback';
+    canvas.dataset.assetFallbacks = [...loader.failures].sort().join(',');
+    canvas.dataset.deliveryTier = software ? 'low' : governor.mode.name;
+
+    layout(0, 0, 0, null);
+    const groups = world.children.filter((child) => child instanceof Group);
+    readiness.setTotal('shaders', groups.length);
+    await measure('shaders', async () => {
+      for (const [i, group] of groups.entries()) {
+        await yieldPreparation();
+        checkPreparation(signal);
+        await renderer.compileAsync(group, camera, world);
+        readiness.step('shaders');
+        if (i === 3 && !shaderFailed) {
+          callbacks.syncScroll();
+          if (scroll.progress < .005) {
+            paintEntry();
+            callbacks.preview();
+            playing = true;
+            invalidate();
+          }
+        }
+      }
+    });
+
+    await measure('gpu', async () => {
+      const textures = [environment, ...backlight.sky.textures(), ...radiance.textures(), ...assets.textures()];
+      for (const texture of textures) {
+        await yieldPreparation();
+        checkPreparation(signal);
+        renderer.initTexture(texture);
+      }
+      readiness.step('gpu');
+      for (const point of manifest.warmShots) {
+        await yieldPreparation();
+        checkPreparation(signal);
+        layout(point, 0, 0, null);
+        paintWarmup(renderer, world, camera);
+        if (playing) paintEntry();
+        readiness.step('gpu');
+      }
+      await yieldPreparation();
+      checkPreparation(signal);
+      // Cover buffers for meshes outside the representative camera frusta or hidden by a detail tier.
+      paintWarmup(renderer, world, camera, true);
+      readiness.step('gpu');
+
+      paintEntry();
+      await waitForGpu(gl, signal);
+      readiness.step('gpu');
+    });
+    await measure('verify', () => {
+      checkPreparation(signal);
+      if (shaderFailed || gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
+        throw new Error('BFit could not verify its live rendering context');
+      }
+    });
+    renderer.debug.onShaderError = null;
+    backlight.sky.release();
+    performance.mark('bfit:ready');
+    readiness.step('verify');
   }
 
   function resize() {
@@ -268,45 +340,13 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     invalidate();
   }
 
-  function layout(ms: number, dt: number, ambientStep: number) {
+  function layout(p: number, dt: number, ambientStep: number, cues: OpeningCues | null) {
     seconds += ambientStep;
     const t = seconds * cosmicControls.motionIntensity;
     detail += (governor.mode.secondary - detail) * -Math.expm1(-dt / .42);
-    const p = Number.isNaN(renderedProgress) ? scroll.progress : followScroll(renderedProgress, scroll.progress, dt, scroll.navigation);
-    callbacks.present(p);
-    renderedProgress = p;
     spectrum.update(p, t, detail);
-    if (!requestedDNA && (p < .349 || p >= .88)) requestDNA();
-    // Swap delivery meshes while their close-up surfaces are outside the camera's current shot.
-    if (pendingLogo && (!revealed || p >= .087)) {
-      source.bands.forEach((band, i) => {
-        band.geometry.dispose();
-        band.geometry = pendingLogo![i];
-        band.updateMorphTargets();
-      });
-      pendingLogo = undefined;
-      deliveryLogo = true;
-    }
-    if (pendingDNA && (p < .036 || p >= .349)) {
-      biological = pendingDNA;
-      pendingDNA = undefined;
-      world.add(biological.group);
-    }
-    const useCycles = radiance.update(p);
-    if (previousCycles !== useCycles) canvas.dataset.openingLight = (previousCycles = useCycles) ? 'cycles' : 'webgl';
-    if (previousLogo !== deliveryLogo) canvas.dataset.openingMesh = (previousLogo = deliveryLogo) ? delivery : 'fallback';
-    if (previousDna !== Boolean(biological)) canvas.dataset.dnaMesh = (previousDna = Boolean(biological)) ? 'universe' : 'fallback';
-    // Keep the still in place during the short initial decode window, then start from the same clock as the canvas.
-    const openingWait = ms - firstPaintTime;
-    const heroPrepared = deliveryLogo && (useCycles || openingWait >= 200);
-    if (!revealed && (heroPrepared || p >= .018 || openingWait >= 480)) {
-      revealed = true;
-      if (callbacks.ready(p)) openingStarted = seconds;
-    }
-    const elapsed = openingStarted === undefined ? openingDuration : seconds - openingStarted;
-    if (p >= .005 || elapsed >= openingDuration) openingStarted = undefined;
-    const cues = openingStarted === undefined ? null : openingCues(elapsed);
-    if (revealed) callbacks.opening(cues, dt);
+    const openingLight = radiance.update(p) ? 'cycles' : 'webgl';
+    if (canvas.dataset.openingLight !== openingLight) canvas.dataset.openingLight = openingLight;
     const pointerActive = p < .055 || scroll.index === 4;
     advanceSpring(pointer.x, pointerActive ? pointerTarget.x : 0, dt, 8.9, .89);
     advanceSpring(pointer.y, pointerActive ? pointerTarget.y : 0, dt, 8.2, .91);
@@ -319,7 +359,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
     streams.update(t, p, px, py, detail, dt);
     const { live: mesh, ready } = assets.update(t,p,detail,renderer.getPixelRatio());
     const subject = mesh.bana ? 'bana' : mesh.time ? 'time' : mesh.mind ? 'mind' : biological && p>.041 && p<.349 ? 'body' : '';
-    if (subject !== previousSubject) canvas.dataset.spatialSubject = previousSubject = subject;
+    if (subject !== canvas.dataset.spatialSubject) canvas.dataset.spatialSubject = subject;
     const bodyPresence = 1-.93*ease(.230,.344,p);
     source.group.visible = p < .087;
     const helix = rails.select(!biological && p >= .036 && p < .349 && bodyPresence > .035);
@@ -422,16 +462,17 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
       closing.illuminate(1 - join,t);
     }
     backlight.update(seconds, p, px, py, studioLight, camera, spectrum.density);
-    gpu.begin();
-    try { renderer.render(world, camera); }
-    finally { gpu.end(); }
-    prepareNextShot(p);
-    lastPaint = ms;
+  }
+
+  function paintEntry() {
+    callbacks.syncScroll();
+    layout(scroll.progress, 0, 0, callbacks.cues());
+    renderer.render(world, camera);
   }
 
   function draw(ms: number) {
     frame = 0;
-    if (disposed || lost || document.hidden) return;
+    if (disposed || lost || !playing || document.hidden) return;
     callbacks.syncScroll();
     if (scroll.progress !== lastTarget) {
       lastTarget = scroll.progress;
@@ -449,13 +490,22 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
       try {
         const cpuStart = performance.now();
         const firstPaint = lastPaint === 0;
-        if (firstPaint && !revealed) firstPaintTime = ms;
         const ambientStep = firstPaint ? 1 / 60 : Math.max(.001,(ms - lastPaint) / 1000);
         const gap = display.elapsedSinceRender;
-        layout(ms, Math.min(.073,ambientStep), ambientStep);
+        const dt = Math.min(.073, ambientStep);
+        const p = Number.isNaN(renderedProgress) ? scroll.progress : followScroll(renderedProgress, scroll.progress, dt, scroll.navigation);
+        const cues = callbacks.cues();
+        callbacks.present(p);
+        callbacks.opening(cues, dt);
+        renderedProgress = p;
+        layout(p, dt, ambientStep, cues);
+        gpu.begin();
+        try { renderer.render(world, camera); }
+        finally { gpu.end(); }
+        lastPaint = ms;
         display.rendered();
         const previousScale = governor.scale;
-        if (!firstPaint && (divisor === governor.divisor) &&
+        if (!warming && !firstPaint && (divisor === governor.divisor) &&
             governor.sample(ms, display.interval, gap, performance.now() - cpuStart, gpu.cost)) {
           canvas.dataset.frameDivisor = String(governor.divisor);
           if (previousScale !== governor.scale && moving) resolutionPending ||= ms;
@@ -472,7 +522,7 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
   }
 
   function invalidate() {
-    if (disposed || lost || document.hidden) return;
+    if (disposed || lost || !playing || document.hidden) return;
     demand = true;
     if (!frame) frame = requestAnimationFrame(draw);
   }
@@ -524,12 +574,17 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
   resize();
 
   return {
-    invalidate,
+    prepare, invalidate,
+    start() {
+      warming = false;
+      governor.reset();
+      playing = true;
+      invalidate();
+    },
     dispose() {
       disposed = true;
       cancelAnimationFrame(frame);
       gpu.reset();
-      if (preparationHandle) window.cancelIdleCallback(preparationHandle);
       window.removeEventListener('resize', resize);
       window.removeEventListener('pointermove', track);
       window.removeEventListener('pointerdown', track);
@@ -542,8 +597,6 @@ export function createWorld(canvas: HTMLCanvasElement, scroll: ScrollState, call
         world.remove(biological.group);
         biological.dispose();
       }
-      pendingLogo?.forEach((band) => band.dispose());
-      pendingDNA?.dispose();
       radiance.dispose();
       studioField.dispose();
       core.dispose();

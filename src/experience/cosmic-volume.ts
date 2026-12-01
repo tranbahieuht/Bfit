@@ -1,9 +1,8 @@
 import {
-  Mesh, PlaneGeometry, ShaderMaterial, SRGBColorSpace, Texture, TextureLoader, Vector2, Vector3,
+  Mesh, PlaneGeometry, ShaderMaterial, SRGBColorSpace, Texture, Vector2, Vector3,
   type PerspectiveCamera,
 } from 'three';
-import portraitSky from '../../public/cgi/canvas/nebula-portrait.webp';
-import wideSky from '../../public/cgi/canvas/nebula.webp';
+import { loadImage, skyURL } from './journey-assets';
 import { ease } from './camera';
 import { cosmicControls, type CosmicQuality } from './cosmic-controls';
 import { spectralUniforms, type Spectrum } from './spectrum';
@@ -22,11 +21,11 @@ export function cosmicVolume(spectrum: Spectrum, invalidate: () => void) {
   const requested = new Set<string>();
   let selected: 'wide' | 'portrait' = 'wide';
   let active: Texture | undefined;
-  let disposed = false;
+  let started = false;
+  const lifetime = new AbortController();
   let firstVisible = -1;
   let previous = -1;
   let targetTurbulence = 1;
-  const loader = new TextureLoader();
   const direction = new Vector3();
   const geometry = new PlaneGeometry(2,2);
   const material = new ShaderMaterial({
@@ -79,28 +78,40 @@ export function cosmicVolume(spectrum: Spectrum, invalidate: () => void) {
   mesh.visible = false;
   mesh.renderOrder = -16;
 
+  function setPicture(kind: 'wide' | 'portrait', image: HTMLImageElement) {
+    const texture = new Texture(image);
+    texture.colorSpace = SRGBColorSpace;
+    texture.needsUpdate = true;
+    pictures[kind] = texture;
+    invalidate();
+  }
+
   function request(kind: 'wide' | 'portrait') {
-    if (requested.has(kind)) return;
+    if (requested.has(kind) || pictures[kind]) return;
     requested.add(kind);
-    loader.load((kind === 'portrait' ? portraitSky : wideSky).src, (texture) => {
-      if (disposed) { texture.dispose(); return; }
-      texture.colorSpace = SRGBColorSpace;
-      pictures[kind] = texture;
-      invalidate();
-    }, undefined, () => { requested.delete(kind); });
+    void loadImage(skyURL(kind), lifetime.signal)
+      .then((image) => { if (!lifetime.signal.aborted) setPicture(kind, image); })
+      .catch(() => {});
   }
 
   return {
     mesh,
+    setPicture,
+    textures() { return Object.values(pictures); },
+    release() {
+      started = true;
+      // A viewport rotation can select a different sky after startup.
+      if (firstVisible >= 0 && !pictures[selected]) request(selected);
+    },
     resize(width: number, height: number, ratio: number, mode: CosmicQuality) {
       selected = width/height < .78 ? 'portrait' : 'wide';
-      request(selected);
+      if (started && firstVisible >= 0) request(selected);
       targetTurbulence = .36 + .64 * mode.secondary;
       if (previous < 0) material.uniforms.turbulence.value = targetTurbulence;
       return `spatial-${mode.name} ${Math.round(width*ratio)}x${Math.round(height*ratio)}`;
     },
     update(t: number, progress: number, x: number, y: number, camera: PerspectiveCamera, density: number) {
-      const picture = pictures[selected] ?? active;
+      const picture = pictures[selected] ?? active ?? pictures.wide ?? pictures.portrait;
       if (!picture) return;
       if (picture !== active) {
         active = picture;
@@ -129,7 +140,7 @@ export function cosmicVolume(spectrum: Spectrum, invalidate: () => void) {
       material.uniforms.opacity.value = ease(0,.31,t-firstVisible) * (1-.77*ease(.932,.999,progress));
     },
     dispose() {
-      disposed = true;
+      lifetime.abort();
       for (const texture of Object.values(pictures)) texture.dispose();
       mesh.removeFromParent();
       geometry.dispose();

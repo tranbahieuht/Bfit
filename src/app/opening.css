@@ -139,16 +139,6 @@
 }
 .scroll-prompt:focus-visible .scroll-prompt-face { transform: none; }
 
-html[data-opening="pending"] {
-  --opening-studio: .57;
-  --opening-title: 0;
-  --opening-tagline: 0;
-  --opening-tagline-rise: 0;
-  --opening-cta: 0;
-  --opening-cta-rise: 0;
-}
-html[data-opening="pending"] .hero-plate { opacity: .36; }
-
 .journey-ui[data-chapter="origin"] .visual-world::before {
   background: #080a14 url('../../public/cgi/canvas/nebula.webp') center / cover;
 }

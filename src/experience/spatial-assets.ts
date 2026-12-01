@@ -1,23 +1,20 @@
 import {
   BufferGeometry, DataTexture, DoubleSide, Float32BufferAttribute, FloatType, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial,
-  Points, RGBAFormat, ShaderMaterial, Vector2, Vector4, type PerspectiveCamera, type Scene, type WebGLRenderer,
+  Points, RGBAFormat, ShaderMaterial, Vector2, Vector4, type Scene,
 } from 'three';
-import { basePath } from '../components/content';
 import { ease } from './camera';
 import { bendMaterial, tissueFlow, tissueRates, type MotionUniform } from './kinetic-material';
 import { spectralCoat, translucent } from './materials';
 import { readModel, stageGeometry } from './opening-assets';
+import type { journeyAssets, SubjectName, Tracks } from './journey-assets';
 import { spectralUniforms, type Spectrum } from './spectrum';
-import { warmPrograms } from './prewarm';
 
 const cues = [
-  { name: 'mind', prepare: .024, idle: .85, start: .216, end: .510, family: 'neural', focal: 30.1, amplitude: .092, pace: .118 },
-  { name: 'time', prepare: .036, idle: 2.1, start: .364, end: .656, family: 'time', focal: 45.7, amplitude: .064, pace: .082 },
-  { name: 'bana', prepare: .120, idle: 3.3, start: .528, end: .804, family: 'core', focal: 58.6, amplitude: .092, pace: .103 },
+  { name: 'mind', start: .216, end: .510, family: 'neural', focal: 30.1, amplitude: .092, pace: .118 },
+  { name: 'time', start: .364, end: .656, family: 'time', focal: 45.7, amplitude: .064, pace: .082 },
+  { name: 'bana', start: .528, end: .804, family: 'core', focal: 58.6, amplitude: .092, pace: .103 },
 ] as const;
 type Cue = typeof cues[number];
-type Name = Cue['name'];
-type Tracks = [number, number, number][][];
 
 function photons(tracks: Tracks, spectrum: Spectrum, cue: Cue, surfaceMotion: MotionUniform, growth: {value:number}) {
   const width = Math.max(1, ...tracks.map((path) => path.length));
@@ -78,7 +75,7 @@ function photons(tracks: Tracks, spectrum: Spectrum, cue: Cue, surfaceMotion: Mo
   points.frustumCulled = false;
   points.renderOrder = 8;
   return {
-    points,
+    points, table,
     update(detail: number, ratio: number, presence: number) {
       material.uniforms.ratio.value = ratio;
       material.uniforms.presence.value = presence;
@@ -88,14 +85,7 @@ function photons(tracks: Tracks, spectrum: Spectrum, cue: Cue, surfaceMotion: Mo
   };
 }
 
-async function loadSubject(cue: Cue, spectrum: Spectrum) {
-  const [meshes, tracks] = await Promise.all([
-    readModel(cue.name,'universe'),
-    fetch(`${basePath}/cgi/universe/${cue.name}-tracks.json`).then(async (response) => {
-      if (!response.ok) return [];
-      return await response.json() as Tracks;
-    }).catch(()=>[] as Tracks),
-  ]);
+async function stageSubject(cue: Cue, meshes: Mesh[], tracks: Tracks, spectrum: Spectrum, signal: AbortSignal) {
   const group = new Group();
   group.name = `Living Canvas / ${cue.name}`;
   const originals = new Set(meshes.flatMap((mesh)=>mesh.material));
@@ -103,56 +93,64 @@ async function loadSubject(cue: Cue, spectrum: Spectrum) {
   const growth = {value:1};
   const glow = photons(tracks,spectrum,cue,motion,growth);
   const surfaces: { mesh: Mesh; material: MeshPhysicalMaterial; opacity: number; detail: boolean }[]=[];
-  for(const source of meshes) {
-    if (!(source.material instanceof MeshStandardMaterial)
-      || /excitation|pulse|axon light|aperture reflections|quiet signal/i.test(source.material.name)) {
-      source.geometry.dispose();
-      continue;
+  try {
+    for(const source of meshes) {
+      if (!(source.material instanceof MeshStandardMaterial)
+        || /excitation|pulse|axon light|aperture reflections|quiet signal/i.test(source.material.name)) {
+        source.geometry.dispose();
+        continue;
+      }
+      const authored = source.material;
+      const detail = /branching filaments|luminous silk|Drawn platinum edge/i.test(authored.name);
+      const inner = /cell interior|guiding spine/i.test(authored.name);
+      const shape = await stageGeometry(source, signal);
+      if (shape.boundingSphere) shape.boundingSphere.radius+=.31;
+      const material = translucent(new MeshPhysicalMaterial({
+        color: authored.color, emissive: authored.emissive, emissiveIntensity: authored.emissiveIntensity*(inner?3.55:1.21),
+        roughness: authored.roughness+.035, metalness: cue.name==='time' && !detail ? .40 : Math.min(.31,authored.metalness),
+        clearcoat: detail ? .11 : .43, clearcoatRoughness: .25, side: DoubleSide,
+        envMapIntensity: detail ? .70 : 1.14, specularIntensity: .94,
+      }));
+      bendMaterial(material,motion,cue.family,spectrum);
+      if (!detail && cue.name!=='mind') spectralCoat(material,spectrum,cue.name==='time'?'time':'glass');
+      if (cue.name==='bana' || !detail && !inner) {
+        const base=material.onBeforeCompile;
+        const key=material.customProgramCacheKey();
+        const folding = cue.name==='bana';
+        material.customProgramCacheKey=()=>key+(folding?'-opening':'-membrane')+(detail||inner?'-interior':'-shell');
+        material.onBeforeCompile=(shader,renderer)=>{
+          base(shader,renderer);
+          if(folding) {
+            shader.uniforms.banaReach=growth;
+            shader.vertexShader=shader.vertexShader.replace('#include <common>',
+              '#include <common>\nuniform float banaReach;')
+              .replace('#include <morphtarget_vertex>', `#include <morphtarget_vertex>
+                transformed.x=1.12+(transformed.x-1.12)*banaReach;
+                transformed.z=-58.6+(transformed.z+58.6)*banaReach;`);
+          }
+          if(!detail&&!inner) shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+            float viewAngle=clamp(abs(dot(normal,normalize(vViewPosition))),0.0,1.0);
+            float rim=(1.0-viewAngle)*(1.0-viewAngle);
+            diffuseColor.a*=${cue.name==='time'?'.74+.26*rim':'.59+.41*rim'};
+            #include <opaque_fragment>`);
+        };
+      }
+      const mesh=new Mesh(shape,material);
+      mesh.renderOrder=inner ? 2 : detail ? 5 : 3;
+      surfaces.push({mesh,material,opacity:inner ? .85 : detail ? .86 : cue.name==='bana' ? .79 : .88,detail});
+      group.add(mesh);
     }
-    const authored = source.material;
-    const detail = /branching filaments|luminous silk|Drawn platinum edge/i.test(authored.name);
-    const inner = /cell interior|guiding spine/i.test(authored.name);
-    const shape = await stageGeometry(source);
-    if (shape.boundingSphere) shape.boundingSphere.radius+=.31;
-    const material = translucent(new MeshPhysicalMaterial({
-      color: authored.color, emissive: authored.emissive, emissiveIntensity: authored.emissiveIntensity*(inner?3.55:1.21),
-      roughness: authored.roughness+.035, metalness: cue.name==='time' && !detail ? .40 : Math.min(.31,authored.metalness),
-      clearcoat: detail ? .11 : .43, clearcoatRoughness: .25, side: DoubleSide,
-      envMapIntensity: detail ? .70 : 1.14, specularIntensity: .94,
-    }));
-    bendMaterial(material,motion,cue.family,spectrum);
-    if (!detail && cue.name!=='mind') spectralCoat(material,spectrum,cue.name==='time'?'time':'glass');
-    if (cue.name==='bana' || !detail && !inner) {
-      const base=material.onBeforeCompile;
-      const key=material.customProgramCacheKey();
-      const folding = cue.name==='bana';
-      material.customProgramCacheKey=()=>key+(folding?'-opening':'-membrane')+(detail||inner?'-interior':'-shell');
-      material.onBeforeCompile=(shader,renderer)=>{
-        base(shader,renderer);
-        if(folding) {
-          shader.uniforms.banaReach=growth;
-          shader.vertexShader=shader.vertexShader.replace('#include <common>',
-            '#include <common>\nuniform float banaReach;')
-            .replace('#include <morphtarget_vertex>', `#include <morphtarget_vertex>
-              transformed.x=1.12+(transformed.x-1.12)*banaReach;
-              transformed.z=-58.6+(transformed.z+58.6)*banaReach;`);
-        }
-        if(!detail&&!inner) shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-          float viewAngle=clamp(abs(dot(normal,normalize(vViewPosition))),0.0,1.0);
-          float rim=(1.0-viewAngle)*(1.0-viewAngle);
-          diffuseColor.a*=${cue.name==='time'?'.74+.26*rim':'.59+.41*rim'};
-          #include <opaque_fragment>`);
-      };
-    }
-    const mesh=new Mesh(shape,material);
-    mesh.renderOrder=inner ? 2 : detail ? 5 : 3;
-    surfaces.push({mesh,material,opacity:inner ? .85 : detail ? .86 : cue.name==='bana' ? .79 : .88,detail});
-    group.add(mesh);
+  } catch (error) {
+    for (const source of meshes) source.geometry.dispose();
+    for (const { material } of surfaces) material.dispose();
+    glow.dispose();
+    throw error;
+  } finally {
+    for (const material of originals) material.dispose();
   }
   group.add(glow.points);
-  for(const material of originals)material.dispose();
   return {
-    group,
+    group, texture: glow.table,
     update(time: number, progress: number, detail: number, ratio: number) {
       const reveal=ease(cue.start,cue.start+.042,progress)*(1-ease(cue.end-.075,cue.end,progress));
       growth.value=.45+.55*ease(.531,.633,progress);
@@ -172,57 +170,43 @@ async function loadSubject(cue: Cue, spectrum: Spectrum) {
   };
 }
 
-export function spatialAssets(renderer: WebGLRenderer, camera: PerspectiveCamera, scene: Scene,
-  spectrum: Spectrum, invalidate: () => void) {
-  type Subject=Awaited<ReturnType<typeof loadSubject>>;
-  const subjects: Partial<Record<Name,Subject>> = {};
-  const pending: Partial<Record<Name,Subject>> = {};
-  const started=new Set<Name>();
-  const live={mind:false,time:false,bana:false};
-  const ready={mind:false,time:false,bana:false};
-  const state={live,ready};
-  let disposed=false;
+export function spatialAssets(scene: Scene, spectrum: Spectrum) {
+  type Subject = Awaited<ReturnType<typeof stageSubject>>;
+  const subjects: Partial<Record<SubjectName, Subject>> = {};
+  const live = { mind: false, time: false, bana: false };
+  const ready = { mind: false, time: false, bana: false };
+  const state = { live, ready };
   return {
+    async prepare(name: SubjectName, loader: ReturnType<typeof journeyAssets>, signal: AbortSignal) {
+      const cue = cues.find((entry) => entry.name === name)!;
+      // Fetch the mesh and signal data together. Resolve tracks before taking the mesh decode slot.
+      const tracks = loader.tracks(name);
+      const subject = await loader.model(name, async (data) =>
+        stageSubject(cue, await readModel(name, data, loader.modules), await tracks ?? [], spectrum, signal), tracks);
+      if (!subject) return;
+      if (signal.aborted) return subject.dispose();
+      subjects[name] = subject;
+      ready[name] = true;
+      subject.group.visible = false;
+      scene.add(subject.group);
+    },
+    textures() {
+      return Object.values(subjects).map(({ texture }) => texture);
+    },
     update(time: number, progress: number, detail: number, ratio: number) {
-      for(const cue of cues) {
-        if (!started.has(cue.name) && (progress>=cue.prepare || time>cue.idle) && progress<cue.end+.07) {
-          started.add(cue.name);
-          const start=performance.now();
-          void loadSubject(cue,spectrum).then(async (subject)=>{
-            if (disposed) {subject.dispose();return;}
-            performance.measure(`bfit:${cue.name}:load-and-decode`,{start,end:performance.now()});
-            const linked=performance.now();
-            try {
-              await warmPrograms(renderer,camera,scene,subject.group,()=>disposed);
-              if (disposed) {subject.dispose();return;}
-              performance.measure(`bfit:${cue.name}:compile`,{start:linked,end:performance.now()});
-              subject.group.visible=false;
-              pending[cue.name]=subject;
-              invalidate();
-            } catch {subject.dispose();}
-          }).catch(()=>{});
-        }
-        const visible=progress>cue.start && progress<cue.end;
-        if (pending[cue.name] && !visible) {
-          const model=pending[cue.name]!;
-          delete pending[cue.name];
-          subjects[cue.name]=model;
-          ready[cue.name]=true;
-          scene.add(model.group);
-        }
-        const subject=subjects[cue.name];
-        live[cue.name]=Boolean(subject && visible);
-        if(subject) {
-          subject.group.visible=visible;
-          if(visible)subject.update(time,progress,detail,ratio);
+      for (const cue of cues) {
+        const subject = subjects[cue.name];
+        const visible = Boolean(subject && progress > cue.start && progress < cue.end);
+        live[cue.name] = visible;
+        if (subject) {
+          subject.group.visible = visible;
+          if (visible) subject.update(time, progress, detail, ratio);
         }
       }
       return state;
     },
-    dispose(){
-      disposed=true;
-      for(const subject of Object.values(subjects))subject.dispose();
-      for(const subject of Object.values(pending))subject.dispose();
+    dispose() {
+      for (const subject of Object.values(subjects)) subject.dispose();
     },
   };
 }

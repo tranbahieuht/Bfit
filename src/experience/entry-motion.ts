@@ -1,20 +1,3 @@
-const sessionKey = 'bfit-cinematic-opening';
-
-// Run before the first paint. The timeout leaves the plain HTML available if hydration or WebGL stalls.
-export const openingBootstrap = `try {
-  if (!sessionStorage.getItem('${sessionKey}') && (!location.hash || location.hash === '#origin')
-      && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    document.documentElement.dataset.opening = 'pending';
-    setTimeout(() => {
-      if (document.documentElement.dataset.opening === 'pending') delete document.documentElement.dataset.opening;
-    }, 2000);
-  }
-} catch {}`;
-
-export function rememberOpening() {
-  try { sessionStorage.setItem(sessionKey, '1'); } catch { /* Storage can be disabled. */ }
-}
-
 export type Spring = { value: number; velocity: number };
 
 export function advanceSpring(spring: Spring, target: number, dt: number, frequency: number, damping = 1) {
@@ -36,29 +19,23 @@ export function advanceSpring(spring: Spring, target: number, dt: number, freque
   }
 }
 
-export const openingDuration = 1.87;
-
-function cue(seconds: number, start: number, end: number) {
-  const t = Math.min(1, Math.max(0, (seconds - start) / (end - start)));
-  return t * t * (3 - 2 * t);
-}
-
-function rise(seconds: number, start: number) {
-  const t = Math.max(0, seconds - start);
-  return 1 - Math.exp(-t * 7.7) * (Math.cos(t * 10.8) + .71 * Math.sin(t * 10.8));
-}
-
-export function openingCues(seconds: number) {
+export function openingCues(progress: number) {
+  const studio = smoothCue(progress, .71, .99);
+  const tagline = smoothCue(progress, .88, .99);
+  const cta = smoothCue(progress, .92, 1);
   return {
-    studio: .57 + .43 * cue(seconds, 0, 1.02),
-    metal: cue(seconds, .10, 1.11),
-    neural: cue(seconds, .54, 1.41),
-    title: cue(seconds, .54, 1.27),
-    tagline: cue(seconds, .87, 1.46),
-    cta: cue(seconds, 1.05, 1.68),
-    taglineRise: rise(seconds, .81),
-    ctaRise: rise(seconds, .99),
+    studio: .57 + .43 * studio,
+    metal: smoothCue(progress, .60, .99),
+    neural: smoothCue(progress, .78, 1),
+    title: smoothCue(progress, .83, .96),
+    tagline, taglineRise: tagline,
+    cta, ctaRise: cta,
   };
+}
+
+export function smoothCue(value: number, start: number, end: number) {
+  const t = Math.max(0, Math.min(1, (value - start) / (end - start)));
+  return t * t * (3 - 2 * t);
 }
 
 export type OpeningCues = ReturnType<typeof openingCues>;
