@@ -1,9 +1,13 @@
 'use client';
 
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { consultationLimits, consultationPhonePattern } from '../lib/consultation-fields';
+import { basePath } from './content';
 
-const endpoint = process.env.NEXT_PUBLIC_MEMBERSHIP_ENDPOINT;
+const staticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === '1';
+const endpoint = staticExport ? process.env.NEXT_PUBLIC_MEMBERSHIP_ENDPOINT : `${basePath}/api/consultation/`;
 const memberUrl = process.env.NEXT_PUBLIC_MEMBER_URL;
+
 const consultationDialogId = 'consultation-dialog';
 
 function PrivacyCopy({ contactPage = false }: { contactPage?: boolean }) {
@@ -38,7 +42,7 @@ export function ConsultationForm({ contactPage = false }: { contactPage?: boolea
     }
     const controller = new AbortController();
     request.current = controller;
-    const timeout = window.setTimeout(() => controller.abort(), 15000);
+    const timeout = window.setTimeout(() => controller.abort(), 30000);
     setState('pending');
     try {
       const result = await fetch(endpoint, {
@@ -49,6 +53,7 @@ export function ConsultationForm({ contactPage = false }: { contactPage?: boolea
           contact: String(values.get('contact') ?? '').trim(),
           goal: String(values.get('goal') ?? '').trim(),
           consent: values.get('consent') === 'on',
+          ...(!staticExport && { website: String(values.get('website') ?? '') }),
         }),
         signal: controller.signal,
       });
@@ -74,9 +79,12 @@ export function ConsultationForm({ contactPage = false }: { contactPage?: boolea
 
   return <form className="consultation-form" onSubmit={submit} aria-describedby={!endpoint ? `${formId}-availability` : undefined}>
     {!contactPage && availability}
+    {!staticExport && <div hidden>
+      <label>Website<input name="website" tabIndex={-1} autoComplete="off" /></label>
+    </div>}
     <fieldset className="consultation-fields" disabled={state === 'pending'}>
       <label className="consultation-name">Họ và tên
-        <input name="name" autoComplete="name" required maxLength={100} onInput={(event) => event.currentTarget.setCustomValidity('')} />
+        <input name="name" autoComplete="name" required maxLength={consultationLimits.name} onInput={(event) => event.currentTarget.setCustomValidity('')} />
       </label>
       <label>Phương thức liên hệ
         <select name="channel" value={channel} onChange={(event) => setChannel(event.target.value)}>
@@ -84,10 +92,10 @@ export function ConsultationForm({ contactPage = false }: { contactPage?: boolea
         </select>
       </label>
       <label>{channel === 'email' ? 'Địa chỉ email' : 'Số điện thoại'}
-        <input key={channel} name="contact" type={channel === 'email' ? 'email' : 'tel'} autoComplete={channel === 'email' ? 'email' : 'tel'} pattern={channel === 'phone' ? '\\+?[0-9][0-9 .]{7,17}[0-9]' : undefined} required maxLength={140} />
+        <input key={channel} name="contact" type={channel === 'email' ? 'email' : 'tel'} autoComplete={channel === 'email' ? 'email' : 'tel'} pattern={channel === 'phone' ? consultationPhonePattern : undefined} required maxLength={consultationLimits.contact} />
       </label>
       <label className="consultation-message">{contactPage ? 'Nội dung lời nhắn' : 'Điều bạn muốn cải thiện'} <span>(tùy chọn)</span>
-        <textarea name="goal" maxLength={500} rows={contactPage ? 3 : 2} aria-describedby={`${formId}-note`} />
+        <textarea name="goal" maxLength={consultationLimits.goal} rows={contactPage ? 3 : 2} aria-describedby={`${formId}-note`} />
         <small id={`${formId}-note`}>Vui lòng tránh nhập thông tin y tế nhạy cảm.</small>
       </label>
       <label className="consent"><input type="checkbox" name="consent" required /><span>Tôi đồng ý để BFit xử lý thông tin cho mục đích {contactPage ? 'phản hồi yêu cầu' : 'tư vấn'}.</span></label>

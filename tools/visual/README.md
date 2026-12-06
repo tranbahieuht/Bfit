@@ -29,7 +29,7 @@ One renderer draws a distant sky, atmospheric sheets in world space, and the ope
 
 ## Capture and QA
 
-Install Playwright outside the production dependencies and set `BFIT_PLAYWRIGHT_PATH` to its package directory if it is unavailable from this workspace. Run `npm run build` and serve the static export with `npm run preview -- --listen 3047`. Build Living Canvas at commit `2d78286` in a separate checkout and serve that export on port 3067 for the baseline.
+Install Playwright outside the production dependencies and set `BFIT_PLAYWRIGHT_PATH` to its package directory if it is unavailable from this workspace. Run `npm run build` and serve the build with `npm run start -- --port 3047`. Build Living Canvas at commit `2d78286` in a separate checkout and serve that export on port 3067 for the baseline.
 
 ```powershell
 node tools/visual/benchmark.cjs http://127.0.0.1:3067/ review/hyperfluid/before --long-idle
@@ -51,7 +51,7 @@ Genesis keeps contact and membership HTML available through a static entry path.
 
 ### First-visit comparison and recording
 
-Serve a static build of commit `b2c9489` on 3167 and Genesis on 3168. Set `BFIT_PLAYWRIGHT_PATH` if needed. Run the commands separately so the captures and scenarios do not compete for the GPU.
+Serve a static build of commit `b2c9489` on 3167 and the Genesis build on 3168. Set `BFIT_PLAYWRIGHT_PATH` if needed. Run the commands separately so the captures and scenarios do not compete for the GPU.
 
 ```powershell
 node tools/visual/genesis.cjs http://127.0.0.1:3167/ http://127.0.0.1:3168/ review/genesis

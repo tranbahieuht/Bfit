@@ -31,12 +31,12 @@ npm ci
 npm run dev
 ```
 
-Mở [localhost:3000](http://localhost:3000). Để kiểm tra bản build tĩnh:
+Mở [localhost:3000](http://localhost:3000). Để kiểm tra bản build có endpoint gửi tư vấn, chạy các lệnh sau.
 
 ```sh
 npm run typecheck
 npm run build
-npm run preview -- --listen tcp://127.0.0.1:4173
+npm run start -- --port 4173
 ```
 
 Mở [localhost:4173](http://127.0.0.1:4173).
@@ -47,20 +47,23 @@ Mở [localhost:4173](http://127.0.0.1:4173).
 
 Kết nối Vercel với nhánh production chứa `package.json`, `package-lock.json`, `next.config.ts`, `src/` và `public/`. Đặt **Root Directory** ở gốc repo và giữ **Output Directory** theo mặc định của Next.js. `vercel.json` đặt preset Next.js, cài từ lockfile bằng `npm ci` và chạy `npm run build`.
 
-Project sử dụng Node.js 26.x trong **Settings → Build and Deployment**. Khi website ở gốc tên miền, để trống `NEXT_PUBLIC_BASE_PATH`. `NEXT_PUBLIC_SITE_URL` là tùy chọn và nhận URL tuyệt đối, ví dụ `https://bfit.example`. Các biến đăng ký và cổng thành viên cũng là tùy chọn khi build.
+Project sử dụng Node.js 26.x trong **Settings → Build and Deployment**. Khi website ở gốc tên miền, để trống `NEXT_PUBLIC_BASE_PATH`. `NEXT_PUBLIC_SITE_URL` là tùy chọn và nhận URL tuyệt đối, ví dụ `https://bfit.example`. Next.js tạo sẵn các trang và triển khai `POST /api/consultation/` dưới dạng Vercel Function.
 
 ### Host tĩnh khác
 
 1. Sao chép [.env.example](.env.example) thành `.env.local` và điền các giá trị cần thiết trước khi build. Các biến `NEXT_PUBLIC_*` được đưa vào bản build và có thể đọc từ trình duyệt.
 2. Đặt `NEXT_PUBLIC_SITE_URL` thành origin HTTPS của website, chẳng hạn `https://bfit.example`, để tạo canonical URL và ảnh chia sẻ Open Graph. Nếu website nằm trong thư mục con, đặt thêm `NEXT_PUBLIC_BASE_PATH` với giá trị dạng `/bfit`.
-3. Chạy `npm ci` và `npm run build`. Dùng toàn bộ thư mục `out/` làm thư mục xuất bản trên host tĩnh. Nếu đã đặt base path, phục vụ thư mục xuất bản đúng ở đường dẫn đó. Máy chủ cần phục vụ `index.html` tại gốc và giữ nguyên thư mục `_next` cùng các tài sản trong `out/`. Build lại khi thay đổi biến môi trường.
+3. Đặt `NEXT_PUBLIC_STATIC_EXPORT=1` trong `.env.local`, sau đó chạy `npm ci` và `npm run build`. Dùng toàn bộ thư mục `out/` làm thư mục xuất bản trên host tĩnh. Nếu đã đặt base path, phục vụ thư mục xuất bản đúng ở đường dẫn đó. Máy chủ cần phục vụ `index.html` tại gốc và giữ nguyên thư mục `_next` cùng các tài sản trong `out/`. Build lại khi thay đổi biến môi trường. Để xem bản xuất tĩnh trên máy, chạy `npm run preview -- --listen 4173`.
+4. Bản xuất tĩnh cần `NEXT_PUBLIC_MEMBERSHIP_ENDPOINT` để bật nút gửi. Đặt biến này thành URL HTTPS của dịch vụ riêng tiếp nhận JSON gồm `name`, `channel`, `contact`, `goal` và `consent`. Dịch vụ cần trả `{"ok":true}` với mã 2xx khi đã nhận yêu cầu. Nếu khác origin, dịch vụ cần xử lý CORS và preflight `OPTIONS`.
 
-### Đăng ký tư vấn và cổng thành viên
+### Email đăng ký tư vấn
 
 - Nút Liên hệ trên thanh điều hướng mở trang `/lien-he/`. Trang này dùng cùng kênh tiếp nhận với biểu mẫu trong mục Membership.
-- `NEXT_PUBLIC_MEMBERSHIP_ENDPOINT` trỏ tới endpoint HTTPS tiếp nhận đăng ký. Khi để trống, khách vẫn có thể điền biểu mẫu và nút gửi sẽ bị khóa.
-- Form gửi `POST` với `Content-Type: application/json` và các trường `name`, `channel` (`email` hoặc `phone`), `contact`, `goal` và `consent`. Endpoint cần xác thực và lưu bản đăng ký, sau đó trả JSON `{"ok":true}` với mã 2xx để giao diện hiển thị thành công. Nếu endpoint khác origin, cấu hình CORS cho origin website và hỗ trợ preflight `OPTIONS`.
-- Trước khi mở form, triển khai xử lý dữ liệu và chống gửi lặp ở endpoint. Cập nhật nội dung chính sách trong `Membership.tsx` để phản ánh thông tin liên hệ và cách BFit xử lý dữ liệu thực tế. Website minh họa BANA bằng hội thoại dựng sẵn.
+- Trong Vercel, mở **Settings → Environment Variables**, chọn môi trường **Production** và điền ba biến sau. Khi thử SMTP thật trên máy, đặt các biến này trong `.env.local`, tệp đã được Git bỏ qua.
+  - `SMTP_USER` là địa chỉ Gmail dùng để gửi thư.
+  - `SMTP_APP_PASSWORD` là App Password của tài khoản gửi, tạo sau khi bật xác minh hai bước. [Hướng dẫn của Google](https://support.google.com/accounts/answer/185833)
+  - `CONTACT_TO_EMAIL` là địa chỉ Gmail nhận đăng ký.
+- Triển khai lại sau khi lưu các biến. Mở `/lien-he/` trên website đã triển khai, chọn Email, nhập địa chỉ bạn có thể nhận thư, đánh dấu đồng ý rồi gửi. Tìm thư **[BFit] Đăng ký tư vấn mới** trong Gmail của `CONTACT_TO_EMAIL` và bấm Trả lời để kiểm tra địa chỉ phản hồi.
 
 ## Mã nguồn và chuyển động
 
