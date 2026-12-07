@@ -141,7 +141,7 @@
   border: 0;
 }
 
-.contact-card :is(.consultation-name, .consultation-message, .consent) { grid-column: 1 / -1; }
+.contact-card :is(.consultation-name, .consultation-plan, .consultation-message, .consent) { grid-column: 1 / -1; }
 .contact-card label { display: block; color: #eeedec; font-size: .875rem; }
 .contact-card label > span { color: #b6b7ba; }
 

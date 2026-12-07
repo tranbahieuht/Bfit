@@ -54,11 +54,11 @@ Project sử dụng Node.js 26.x trong **Settings → Build and Deployment**. Kh
 1. Sao chép [.env.example](.env.example) thành `.env.local` và điền các giá trị cần thiết trước khi build. Các biến `NEXT_PUBLIC_*` được đưa vào bản build và có thể đọc từ trình duyệt.
 2. Đặt `NEXT_PUBLIC_SITE_URL` thành origin HTTPS của website, chẳng hạn `https://bfit.example`, để tạo canonical URL và ảnh chia sẻ Open Graph. Nếu website nằm trong thư mục con, đặt thêm `NEXT_PUBLIC_BASE_PATH` với giá trị dạng `/bfit`.
 3. Đặt `NEXT_PUBLIC_STATIC_EXPORT=1` trong `.env.local`, sau đó chạy `npm ci` và `npm run build`. Dùng toàn bộ thư mục `out/` làm thư mục xuất bản trên host tĩnh. Nếu đã đặt base path, phục vụ thư mục xuất bản đúng ở đường dẫn đó. Máy chủ cần phục vụ `index.html` tại gốc và giữ nguyên thư mục `_next` cùng các tài sản trong `out/`. Build lại khi thay đổi biến môi trường. Để xem bản xuất tĩnh trên máy, chạy `npm run preview -- --listen 4173`.
-4. Bản xuất tĩnh cần `NEXT_PUBLIC_MEMBERSHIP_ENDPOINT` để bật nút gửi. Đặt biến này thành URL HTTPS của dịch vụ riêng tiếp nhận JSON gồm `name`, `channel`, `contact`, `goal` và `consent`. Dịch vụ cần trả `{"ok":true}` với mã 2xx khi đã nhận yêu cầu. Nếu khác origin, dịch vụ cần xử lý CORS và preflight `OPTIONS`.
+4. Bản xuất tĩnh cần `NEXT_PUBLIC_MEMBERSHIP_ENDPOINT` để bật nút gửi. Đặt biến này thành URL HTTPS của dịch vụ riêng tiếp nhận JSON gồm `name`, `channel`, `contact`, `goal`, `consent` và `membershipPlan` (gửi `monthly` hoặc `90-days` khi khách chọn gói). Dịch vụ cần trả `{"ok":true}` với mã 2xx khi đã nhận yêu cầu. Nếu khác origin, dịch vụ cần xử lý CORS và preflight `OPTIONS`.
 
 ### Email đăng ký tư vấn
 
-- Nút Liên hệ trên thanh điều hướng mở trang `/lien-he/`. Trang này dùng cùng kênh tiếp nhận với biểu mẫu trong mục Membership.
+- Nút Liên hệ trên thanh điều hướng mở trang `/lien-he/`. Nút chọn gói trong mục Membership mở cùng trang và điền sẵn gói đã chọn. Endpoint của dự án tra gói và giá từ `src/lib/membership-plans.ts` để đưa vào email tư vấn.
 - Trong Vercel, mở **Settings → Environment Variables**, chọn môi trường **Production** và điền ba biến sau. Khi thử SMTP thật trên máy, đặt các biến này trong `.env.local`, tệp đã được Git bỏ qua.
   - `SMTP_USER` là địa chỉ Gmail dùng để gửi thư.
   - `SMTP_APP_PASSWORD` là App Password của tài khoản gửi, tạo sau khi bật xác minh hai bước. [Hướng dẫn của Google](https://support.google.com/accounts/answer/185833)

@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import { consultationLimits, consultationPhonePattern } from '../../../lib/consultation-fields';
+import { formatMembershipPrice, getMembershipPlan } from '../../../lib/membership-plans';
 
 export const runtime = 'nodejs';
 export const maxDuration = 30;
@@ -41,7 +42,9 @@ async function readSubmission(request: Request): Promise<unknown> {
 function validateSubmission(value: unknown) {
   if (!value || typeof value !== 'object') return null;
 
-  const { name, channel, contact, goal = '', consent, website = '' } = value as Record<string, unknown>;
+  const { name, channel, contact, goal = '', consent, website = '', membershipPlan } = value as Record<string, unknown>;
+  const plan = getMembershipPlan(membershipPlan);
+  if (membershipPlan !== undefined && !plan) return null;
   if (website !== '' || consent !== true || (channel !== 'email' && channel !== 'phone')) return null;
   if (typeof name !== 'string' || name.length > consultationLimits.name || /[\r\n\0]/.test(name)) return null;
   if (typeof contact !== 'string' || contact.length > consultationLimits.contact) return null;
@@ -51,7 +54,7 @@ function validateSubmission(value: unknown) {
   const trimmedContact = contact.trim();
   if (!trimmedName || !(channel === 'email' ? isEmail(trimmedContact) : phonePattern.test(trimmedContact))) return null;
 
-  return { name: trimmedName, channel, contact: trimmedContact, goal: goal.trim() };
+  return { name: trimmedName, channel, contact: trimmedContact, goal: goal.trim(), plan };
 }
 
 export async function POST(request: Request) {
@@ -70,7 +73,7 @@ export async function POST(request: Request) {
     return Response.json({ ok: false }, { status: 503 });
   }
 
-  const { name, channel, contact, goal } = submission;
+  const { name, channel, contact, goal, plan } = submission;
   const byEmail = channel === 'email';
   try {
     const mailer = nodemailer.createTransport({
@@ -90,6 +93,8 @@ export async function POST(request: Request) {
         `Họ và tên: ${name}`,
         `${byEmail ? 'Địa chỉ email' : 'Số điện thoại'}: ${contact}`,
         `Phương thức liên hệ: ${byEmail ? 'Email' : 'Điện thoại'}`,
+        ...(plan ? [`Gói thành viên: ${plan.label} · ${formatMembershipPrice(plan.price)}/${plan.period}`] : []),
+        ...(plan?.monthlyEquivalent != null ? [`Tương đương ${formatMembershipPrice(plan.monthlyEquivalent)}/tháng`] : []),
         'Đồng ý để BFit xử lý thông tin: Có',
         '',
         'Nội dung lời nhắn:',

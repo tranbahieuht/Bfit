@@ -1,8 +1,9 @@
 /* eslint-disable @next/next/no-img-element */
-import { basePath, benefits, conversation, principles, steps } from '../components/content';
+import { basePath, benefits, contactHref, conversation, principles, steps } from '../components/content';
 import { Journey } from '../components/Journey';
 import { genesisBootstrap } from '../experience/genesis';
-import { Membership, FooterControls } from '../components/Membership';
+import { FooterControls } from '../components/Membership';
+import { formatMembershipPrice, membershipPlans } from '../lib/membership-plans';
 
 const image = (file: string) => `${basePath}/${file}`;
 
@@ -111,13 +112,27 @@ export default function Home() {
               <p className="kicker"><span className="signal" /> Founding Membership</p>
               <h2 className="display" id="membership-title" lang="en">The First 20.</h2>
               <p className="subtitle">20 thành viên đầu tiên. Một hành trình hướng tới cuộc sống tốt hơn.</p>
-              <div className="membership-actions"><Membership /><a className="text-link" href="#experience">Tìm hiểu BFit</a></div>
+              <a className="text-link membership-learn" href="#experience">Tìm hiểu BFit</a>
             </div>
-            <div className="offer">
-              <div className="price"><strong>6.000.000 ₫</strong><span>/ 90 ngày</span></div>
-              <p>2.000.000 ₫ mỗi tháng với thời hạn tối thiểu 3 tháng.</p>
-              <h3>Quyền lợi thành viên</h3>
-              <ul>{benefits.map((benefit) => <li key={benefit}>{benefit}</li>)}</ul>
+            <div className="membership-offer">
+              <ul className="membership-plans" role="list" aria-label="Các gói thành viên">
+                {membershipPlans.map((plan) => (
+                  <li key={plan.id} className="membership-plan" data-featured={plan.id === '90-days' || undefined}>
+                    <div>
+                      <h3>{plan.label}</h3>
+                      <p className="membership-price"><strong>{formatMembershipPrice(plan.price)}</strong><span> / {plan.period}</span></p>
+                      {plan.monthlyEquivalent !== null && <p className="membership-equivalent">Tương đương {formatMembershipPrice(plan.monthlyEquivalent)}/tháng</p>}
+                    </div>
+                    <a className="membership-plan-link" href={`${contactHref}?plan=${plan.id}`}>
+                      Chọn {plan.label.toLowerCase()}<span aria-hidden="true">→</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+              <div className="membership-benefits">
+                <h3>Quyền lợi thành viên</h3>
+                <ul>{benefits.map((benefit) => <li key={benefit}>{benefit}</li>)}</ul>
+              </div>
             </div>
           </div>
           <footer className="container footer">

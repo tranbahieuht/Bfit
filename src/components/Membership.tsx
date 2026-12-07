@@ -2,13 +2,12 @@
 
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { consultationLimits, consultationPhonePattern } from '../lib/consultation-fields';
+import { formatMembershipPrice, getMembershipPlan, membershipPlans } from '../lib/membership-plans';
 import { basePath } from './content';
 
 const staticExport = process.env.NEXT_PUBLIC_STATIC_EXPORT === '1';
 const endpoint = staticExport ? process.env.NEXT_PUBLIC_MEMBERSHIP_ENDPOINT : `${basePath}/api/consultation/`;
 const memberUrl = process.env.NEXT_PUBLIC_MEMBER_URL;
-
-const consultationDialogId = 'consultation-dialog';
 
 function PrivacyCopy({ contactPage = false }: { contactPage?: boolean }) {
   return <div className="privacy-copy">
@@ -22,9 +21,16 @@ export function ConsultationForm({ contactPage = false }: { contactPage?: boolea
   const request = useRef<AbortController | null>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const [channel, setChannel] = useState('email');
+  const [planId, setPlanId] = useState('');
   const [state, setState] = useState<'idle' | 'pending' | 'success' | 'error'>('idle');
   const [showPrivacy, setShowPrivacy] = useState(false);
+  const selectedPlan = getMembershipPlan(planId);
+  const monthlyEquivalent = selectedPlan?.monthlyEquivalent ?? null;
 
+  useEffect(() => {
+    const plan = getMembershipPlan(new URLSearchParams(window.location.search).get('plan'));
+    if (plan) setPlanId(plan.id);
+  }, []);
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => { if (state === 'success') status.current?.focus(); }, [state]);
 
@@ -53,6 +59,7 @@ export function ConsultationForm({ contactPage = false }: { contactPage?: boolea
           contact: String(values.get('contact') ?? '').trim(),
           goal: String(values.get('goal') ?? '').trim(),
           consent: values.get('consent') === 'on',
+          ...(selectedPlan && { membershipPlan: selectedPlan.id }),
           ...(!staticExport && { website: String(values.get('website') ?? '') }),
         }),
         signal: controller.signal,
@@ -60,6 +67,7 @@ export function ConsultationForm({ contactPage = false }: { contactPage?: boolea
       if (!result.ok || (await result.json()).ok !== true) throw new Error('Submission was not accepted');
       form.reset();
       setChannel('email');
+      setPlanId('');
       setState('success');
     } catch {
       setState('error');
@@ -94,6 +102,17 @@ export function ConsultationForm({ contactPage = false }: { contactPage?: boolea
       <label>{channel === 'email' ? 'Địa chỉ email' : 'Số điện thoại'}
         <input key={channel} name="contact" type={channel === 'email' ? 'email' : 'tel'} autoComplete={channel === 'email' ? 'email' : 'tel'} pattern={channel === 'phone' ? consultationPhonePattern : undefined} required maxLength={consultationLimits.contact} />
       </label>
+      <div className="consultation-plan">
+        <label>Gói thành viên <span>(tùy chọn)</span>
+          <select name="membershipPlan" value={planId} onChange={(event) => setPlanId(event.target.value)} aria-describedby={monthlyEquivalent !== null ? `${formId}-plan-rate` : undefined}>
+            <option value="">Chọn gói thành viên</option>
+            {membershipPlans.map((plan) => (
+              <option key={plan.id} value={plan.id}>{plan.label} · {formatMembershipPrice(plan.price)}</option>
+            ))}
+          </select>
+        </label>
+        {monthlyEquivalent !== null && <small id={`${formId}-plan-rate`}>Tương đương {formatMembershipPrice(monthlyEquivalent)}/tháng.</small>}
+      </div>
       <label className="consultation-message">{contactPage ? 'Nội dung lời nhắn' : 'Điều bạn muốn cải thiện'} <span>(tùy chọn)</span>
         <textarea name="goal" maxLength={consultationLimits.goal} rows={contactPage ? 3 : 2} aria-describedby={`${formId}-note`} />
         <small id={`${formId}-note`}>Vui lòng tránh nhập thông tin y tế nhạy cảm.</small>
@@ -108,20 +127,6 @@ export function ConsultationForm({ contactPage = false }: { contactPage?: boolea
     </button>
     {contactPage && availability}
   </form>;
-}
-
-export function Membership() {
-  const dialog = useRef<HTMLDialogElement>(null);
-  return <>
-    <button className="button button-bright" type="button" aria-haspopup="dialog" aria-controls={consultationDialogId}
-      onClick={() => dialog.current?.showModal()}>Bắt đầu hành trình của bạn</button>
-    <dialog className="dialog" id={consultationDialogId} ref={dialog} aria-labelledby="consult-title">
-      <button className="dialog-close" type="button" aria-label="Đóng" onClick={() => dialog.current?.close()}>×</button>
-      <p className="kicker">The First 20</p>
-      <h2 id="consult-title">Đăng ký tư vấn</h2>
-      <ConsultationForm />
-    </dialog>
-  </>;
 }
 
 export function MemberAccess() {

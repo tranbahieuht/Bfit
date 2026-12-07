@@ -84,11 +84,18 @@ async function desktop(browser) {
 
     await page.locator('#navigation a[href="#membership"]').click();
     await chapter(page, 'membership');
-    await page.locator('button[aria-controls="consultation-dialog"]').click();
-    await page.waitForSelector('#consultation-dialog[open]');
-    await page.keyboard.press('Escape');
-    await page.waitForSelector('#consultation-dialog[open]', {state: 'detached'});
-    passed('Membership navigation and native consultation dialog');
+    const contact = await page.locator('.desktop-contact .contact-button').getAttribute('href');
+    const links = page.locator('.membership-plan-link');
+    assert.equal(await links.count(), 2);
+    for (const [index, plan] of ['monthly', '90-days'].entries()) {
+      const destination = new URL(contact, url);
+      destination.searchParams.set('plan', plan);
+      await links.nth(index).click();
+      await page.waitForURL(destination.href);
+      await page.waitForFunction((plan) => document.querySelector('select[name=membershipPlan]')?.value === plan, plan);
+      if (index === 0) await page.goBack({waitUntil: 'domcontentloaded'});
+    }
+    passed('Both membership plans open the contact page with the corresponding plan selected');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 }
